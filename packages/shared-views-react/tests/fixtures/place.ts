@@ -53,12 +53,14 @@ export const NoteType = defineViewType<Note>({
   },
 });
 
-/** A hub serving places and notes: `owner` is read-only for subscribers, and a submit replaces the
- * place by a note naming it. */
-export function placeHub(): ViewHub {
+/** A hub serving places and notes: `owner` is read-only for subscribers, `name` too while
+ * `lock.name` is set (the surface is not re-sent when it changes), and a submit replaces the place
+ * by a note naming it. */
+export function placeHub(lock: { name?: boolean } = {}): ViewHub {
+  const canWrite = (field: string) => field !== "owner" && !(field === "name" && lock.name);
   const hub = new ViewHub(
     { Place: PlaceType, Note: NoteType },
-    { access: { canWrite: (_client, _object, field) => field !== "owner" } },
+    { access: { canWrite: (_client, _object, field) => canWrite(field) } },
   );
   hub.handle("Place", "submit", ({ object, by }) => {
     hub.remove(object.id);

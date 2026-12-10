@@ -2,8 +2,8 @@
 // Button, rendered from A2UI 1.0's basic catalog.
 
 import { type ActionStatus, actionStatusPath, type Json } from "@statewalker/shared-views";
-import { createElement, Fragment, type ReactNode, useId } from "react";
-import { A2uiNode, childNodes, useClientChanges } from "./node.js";
+import { createElement, Fragment, type ReactNode, useContext, useId } from "react";
+import { A2uiNode, childNodes, SurfaceCtx, useClientChanges, useOutcomes } from "./node.js";
 import { type ComponentCatalog, type ComponentProps, ComponentRegistry } from "./registry.js";
 
 const str = (v: unknown) =>
@@ -90,9 +90,12 @@ const getAt = (model: Json, path: string): unknown =>
 
 /** A button: pressing it runs its event through web_core, which resolves the event's context
  * (the version shown, as `base`) and hands it to the client stub. While the run is out it shows
- * busy; a failed run shows its error to the runner. */
+ * busy; a failed run shows its error to the runner, and so does a run interrupted by a reconnection
+ * (its outcome is unknown). */
 function Button({ props, node, client, surfaceId }: ComponentProps) {
   useClientChanges(client, surfaceId);
+  const mirror = useContext(SurfaceCtx)?.mirror;
+  useOutcomes(mirror, surfaceId);
   const raw = client.surface(surfaceId)?.components.find((c) => c.id === node.componentId) as
     | { action?: { event?: { name?: string } } }
     | undefined;
@@ -101,6 +104,13 @@ function Button({ props, node, client, surfaceId }: ComponentProps) {
     ? (getAt(client.model(surfaceId), actionStatusPath(event)) as ActionStatus | undefined)
     : undefined;
   const busy = status?.status === "running";
+  const outcome = event && !busy ? mirror?.runOutcome(surfaceId, event) : undefined;
+  const problem =
+    status?.status === "failed" && status.error
+      ? status.error
+      : outcome && !outcome.accepted && "interrupted" in outcome
+        ? `interrupted: ${outcome.detail}`
+        : undefined;
   return (
     <span className="sw-button">
       <button
@@ -112,9 +122,9 @@ function Button({ props, node, client, surfaceId }: ComponentProps) {
       >
         <A2uiNode node={props.child} />
       </button>
-      {status?.status === "failed" && status.error ? (
+      {problem ? (
         <span className="sw-action-error" role="status">
-          {status.error}
+          {problem}
         </span>
       ) : null}
     </span>

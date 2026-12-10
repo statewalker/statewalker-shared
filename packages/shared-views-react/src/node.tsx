@@ -22,9 +22,11 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { SurfaceMirror } from "./mirror.js";
 import type { ComponentRegistry } from "./registry.js";
 
 export interface SurfaceContext {
+  mirror: SurfaceMirror;
   client: ClientStub;
   surfaceId: string;
   registry: ComponentRegistry;
@@ -72,6 +74,18 @@ function unwrap(v: unknown): unknown {
   return v;
 }
 
+/** Re-renders when a write or a run through the surface's mirror settles. */
+export function useOutcomes(mirror: SurfaceMirror | undefined, surfaceId: string): void {
+  const [, setN] = useState(0);
+  useEffect(
+    () =>
+      mirror?.onChange((id, change) => {
+        if (id === surfaceId && change === "outcome") setN((x) => x + 1);
+      }),
+    [mirror, surfaceId],
+  );
+}
+
 /** A child node of a container (`props.child`, an item of `props.children`). */
 export function A2uiNode({ node }: { node: unknown }) {
   if (!isComponentNode(node)) return null;
@@ -103,7 +117,7 @@ function ResolvedNode({ node }: { node: ComponentNode }) {
   if (node.state === "pending") return <span data-a2ui-pending={node.componentId} />;
   const Impl = node.state === "resolved" ? ctx.registry.get(node.type) : undefined;
   if (!Impl) return <Fallback node={node} />;
-  const { client, surfaceId } = ctx;
+  const { client, mirror, surfaceId } = ctx;
   const hints = (meta?.extensions?.[PROFILE_KEY] as Record<string, unknown> | undefined) ?? {};
   const readOnly = hints.readOnly === true;
   const props = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, unwrap(v)]));
@@ -123,7 +137,7 @@ function ResolvedNode({ node }: { node: ComponentNode }) {
       write={(prop, value) => {
         const b = binding(prop);
         // web_core's own `b.set` would write only its local model: the stub sends the write.
-        return b && !readOnly ? client.write(surfaceId, b.path, value) : undefined;
+        return b && !readOnly ? mirror.write(surfaceId, b.path, value) : undefined;
       }}
     />
   );

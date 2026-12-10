@@ -1,3 +1,4 @@
+import { serve } from "@statewalker/shared-views";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { createRegistry, SurfaceMirror, ViewsSurfaces } from "../src/index.js";
@@ -10,8 +11,8 @@ const field = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElemen
 
 /** A hub with one place, a client stub `a` connected, its surfaces rendered through a mirror the
  * test holds (to check what web_core refused). */
-async function renderPlace() {
-  const env = setup(placeHub());
+async function renderPlace(lock: { name?: boolean } = {}) {
+  const env = setup(placeHub(lock));
   env.hub.publish(new Place("place"));
   const a = env.connect("a");
   const frames: unknown[] = [];
@@ -19,9 +20,9 @@ async function renderPlace() {
     if (dir === "out") frames.push(frame);
   });
   const mirror = new SurfaceMirror(a.client, createRegistry());
-  render(<ViewsSurfaces mirror={mirror} />);
+  const view = render(<ViewsSurfaces mirror={mirror} />);
   await env.settle();
-  return { ...env, client: a.client, mirror, frames };
+  return { ...env, client: a.client, link: a.link, mirror, frames, view };
 }
 
 describe("a published form", () => {
@@ -105,5 +106,42 @@ describe("a published form", () => {
     expect(screen.getByText("Lake by a")).toBeTruthy();
     expect(screen.queryByLabelText(/Name/)).toBeNull();
     expect(mirror.errors).toEqual([]);
+  });
+
+  it("shows a refused write to its writer only, until a later write there is accepted", async () => {
+    const lock = { name: false };
+    const { hub, client, connect, settle, mirror, view } = await renderPlace(lock);
+    const name = () => within(view.container).getByLabelText(/Name/) as HTMLInputElement;
+    const b = connect("b");
+    const other = render(<ViewsSurfaces client={b.client} />);
+    await settle();
+
+    lock.name = true;
+    fireEvent.change(name(), { target: { value: "Lake" } });
+    await settle();
+    expect(client.refusals).toHaveLength(1);
+    const mine = screen.getAllByRole("alert").filter((e) => !other.container.contains(e));
+    expect(mine.map((e) => e.textContent).join()).toContain("not-writable");
+    expect(within(other.container).queryAllByRole("alert")).toEqual([]);
+    expect(name().value).toBe("");
+
+    lock.name = false;
+    fireEvent.change(name(), { target: { value: "Lake" } });
+    await settle();
+    expect(hub.get("place")?.value("name")).toBe("Lake");
+    expect(screen.queryByText(/refused/)).toBeNull();
+    expect(mirror.errors).toEqual([]);
+  });
+
+  it("shows a run whose outcome was lost with the connection as interrupted", async () => {
+    const { net, hub, client, link, settle } = await renderPlace();
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    link.toServer.items.length = 0; // lost on the way
+    const again = net.link();
+    serve(hub, again.server);
+    client.connect(again.client);
+    await settle();
+    expect(await client.lastRun("place", "submit")).toMatchObject({ interrupted: true });
+    expect(screen.getByRole("status").textContent).toContain("connection lost");
   });
 });

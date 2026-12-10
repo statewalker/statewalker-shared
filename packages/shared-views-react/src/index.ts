@@ -1,7 +1,14 @@
 export { BASIC_COMPONENTS, bindable, type ComponentSchema, viewsCatalog } from "./catalog.js";
 export { basicComponents, createRegistry } from "./components.js";
 export { type MirrorChange, SurfaceMirror } from "./mirror.js";
-export { A2uiNode, childNodes, Fallback, useClientChanges, useSignal } from "./node.js";
+export {
+  A2uiNode,
+  childNodes,
+  Fallback,
+  useClientChanges,
+  useOutcomes,
+  useSignal,
+} from "./node.js";
 export {
   type ComponentCatalog,
   type ComponentEntry,

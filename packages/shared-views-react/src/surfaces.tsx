@@ -5,7 +5,7 @@ import type { ClientStub } from "@statewalker/shared-views";
 import { useEffect, useState } from "react";
 import { createRegistry } from "./components.js";
 import { SurfaceMirror } from "./mirror.js";
-import { RootNode, SurfaceCtx, useClientChanges, useSignal } from "./node.js";
+import { RootNode, SurfaceCtx, useClientChanges, useOutcomes, useSignal } from "./node.js";
 import type { ComponentCatalog, ComponentRegistry } from "./registry.js";
 
 export interface RegistryOptions {
@@ -89,20 +89,21 @@ function SurfaceView({ mirror, surface }: { mirror: SurfaceMirror; surface: Surf
   const root = useSignal(resolver.rootNode);
   const { client, registry } = mirror;
   return (
-    <SurfaceCtx.Provider value={{ client, surfaceId: surface.id, registry }}>
+    <SurfaceCtx.Provider value={{ mirror, client, surfaceId: surface.id, registry }}>
       <section className="sw-surface" data-surface={surface.id}>
         {root ? <RootNode node={root} /> : null}
-        <Refusal client={client} surfaceId={surface.id} />
+        <Refusal mirror={mirror} surfaceId={surface.id} />
       </section>
     </SurfaceCtx.Provider>
   );
 }
 
 /** The last of this client's writes the server refused on a surface (only the writer learns of
- * it), until the next write there is accepted. */
-function Refusal({ client, surfaceId }: { client: ClientStub; surfaceId: string }) {
-  useClientChanges(client, surfaceId);
-  const last = client.refusals.filter((r) => r.surfaceId === surfaceId).at(-1);
+ * it), until a later write there is accepted or it is dismissed. */
+function Refusal({ mirror, surfaceId }: { mirror: SurfaceMirror; surfaceId: string }) {
+  useClientChanges(mirror.client, surfaceId);
+  useOutcomes(mirror, surfaceId);
+  const last = mirror.refusal(surfaceId);
   const [dismissed, setDismissed] = useState<unknown>();
   if (!last || dismissed === last) return null;
   return (

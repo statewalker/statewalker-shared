@@ -44,8 +44,10 @@ const registry = createRegistry().registerComponent("Gauge", Gauge, {
   disabled and its `write` does nothing.
 - A Button runs its event through web_core, which resolves the event's context (the version
   shown, as `base`), and the mirror hands it to `ClientStub.run`. The run shows busy while out;
-  a failed run shows its error next to the button, to its runner only. A refused write shows on
-  its surface, to its writer only.
+  a failed run, or one interrupted by a reconnection (its outcome unknown), shows next to the
+  button, to its runner only. A refused write shows on its surface, to its writer only, until a
+  later write there through the mirror (`SurfaceMirror.write`, what components' `write` does) is
+  accepted, or it is dismissed.
 - Validation is web_core's strict one, except that a component type the catalog lacks is
   accepted: it renders a visible fallback ("Unsupported component: <type>"), as does a type with
   no registered React component. A type outside A2UI's basic catalog needs its JSON schema in the
@@ -63,7 +65,7 @@ const registry = createRegistry().registerComponent("Gauge", Gauge, {
   `registerComponent(type, component, schema?)`, `register(catalog)`, `extend(catalog)`.
 - `ComponentProps` — what a registered component gets: resolved `props`, `node`, `client`,
   `surfaceId`, `hints` (`sw_views` metadata), `readOnly`, `pathOf(prop)`, `write(prop, value)`.
-- `A2uiNode`, `childNodes`, `Fallback`, `useSignal`, `useClientChanges` — for an app's
+- `A2uiNode`, `childNodes`, `Fallback`, `useSignal`, `useClientChanges`, `useOutcomes` — for an app's
   containers and widgets.
 - `viewsCatalog(extra)`, `bindable(schema)`, `BASIC_COMPONENTS` — the web_core catalog.
 

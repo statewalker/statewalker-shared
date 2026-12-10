@@ -22,10 +22,13 @@ import {
   type Json,
   PROFILE_KEY,
   type RunOutcome,
+  type WriteOutcome,
+  type WriteRefusal,
 } from "@statewalker/shared-views";
 import type { ComponentRegistry } from "./registry.js";
 
-export type MirrorChange = "created" | "deleted";
+/** `outcome`: a write or a run through the mirror settled (see `refusal` and `runOutcome`). */
+export type MirrorChange = "created" | "deleted" | "outcome";
 
 export class SurfaceMirror {
   readonly processor: MessageProcessor;
@@ -33,6 +36,10 @@ export class SurfaceMirror {
   readonly errors: RendererErrorMessage[] = [];
   /** Per surface: the data model last given to web_core. */
   private readonly given = new Map<string, Json>();
+  /** Per surface: the refusal that was the latest when a later write was accepted. */
+  private readonly passed = new Map<string, WriteRefusal | undefined>();
+  /** Per surface and event: the outcome of the last run through the mirror. */
+  private readonly outcomes = new Map<string, RunOutcome>();
   private readonly listeners = new Set<(surfaceId: string, change: MirrorChange) => void>();
   private readonly offClient: () => void;
   private isDisposed = false;
@@ -68,7 +75,34 @@ export class SurfaceMirror {
     return this.processor.getSurface(surfaceId);
   }
 
-  /** Called when a surface is created or deleted here; returns the unsubscriber. */
+  /** Writes through the client stub (what renderers' edits do); an accepted write hides the
+   * surface's earlier refusal. */
+  write(surfaceId: string, path: string, value: unknown): Promise<WriteOutcome> {
+    const before = this.lastRefusal(surfaceId);
+    return this.client.write(surfaceId, path, value).then((outcome) => {
+      if (outcome.accepted && !outcome.coalesced) {
+        this.passed.set(surfaceId, before);
+        this.emit(surfaceId, "outcome");
+      }
+      return outcome;
+    });
+  }
+
+  /** The last of this client's refused writes on a surface, unless a write sent after it was
+   * accepted. */
+  refusal(surfaceId: string): WriteRefusal | undefined {
+    const last = this.lastRefusal(surfaceId);
+    return this.passed.has(surfaceId) && this.passed.get(surfaceId) === last ? undefined : last;
+  }
+
+  /** The outcome of the last run of an event on a surface from here (undefined: none, or still
+   * running). */
+  runOutcome(surfaceId: string, event: string): RunOutcome | undefined {
+    return this.outcomes.get(JSON.stringify([surfaceId, event]));
+  }
+
+  /** Called when a surface is created or deleted here, or an outcome settles; returns the
+   * unsubscriber. */
   onChange(listener: (surfaceId: string, change: MirrorChange) => void): () => void {
     this.listeners.add(listener);
     return () => {
@@ -88,11 +122,24 @@ export class SurfaceMirror {
   /** Runs a web_core action through the client stub: its context (with the version the button
    * was pressed on as `base`) goes as is. */
   private run(action: ActionPayload): Promise<RunOutcome> {
-    return this.client.run(action.surfaceId, {
-      name: action.name,
+    const { surfaceId, name } = action;
+    const key = JSON.stringify([surfaceId, name]);
+    this.outcomes.delete(key);
+    const run = this.client.run(surfaceId, {
+      name,
       context: (action.context ?? {}) as Json,
       sourceComponentId: action.sourceComponentId,
     });
+    void run.then((outcome) => {
+      if (this.client.lastRun(surfaceId, name) !== run) return;
+      this.outcomes.set(key, outcome);
+      this.emit(surfaceId, "outcome");
+    });
+    return run;
+  }
+
+  private lastRefusal(surfaceId: string): WriteRefusal | undefined {
+    return this.client.refusals.filter((r) => r.surfaceId === surfaceId).at(-1);
   }
 
   private process(message: Record<string, unknown>): void {
