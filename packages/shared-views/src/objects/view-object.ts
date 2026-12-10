@@ -18,6 +18,8 @@ export class Field extends BaseClass {
   label = "";
   schema: FieldSchema = {};
   policy: FieldPolicy = "draft";
+  /** Whether a submit needs a value (not empty, null or absent). */
+  required = false;
   value: unknown = null;
 }
 
@@ -26,6 +28,9 @@ export class Action extends BaseClass {
   name = "";
   label = "";
   enabled = true;
+  /** A submit: it runs only when every field's value fits the field's full schema (required,
+   * ranges, lengths), not only a draft's check. */
+  submit = false;
 }
 
 /**
@@ -55,17 +60,24 @@ export class ViewObject extends BaseClass {
     schema: FieldSchema,
     value: unknown = null,
     policy: FieldPolicy = "draft",
+    options: { required?: boolean } = {},
   ): Field {
     if (!name) throw new Error("a field name must not be empty");
     const field = new Field();
-    Object.assign(field, { name, label: schema.title ?? name, schema, value, policy });
+    const required = options.required ?? false;
+    Object.assign(field, { name, label: schema.title ?? name, schema, value, policy, required });
     this.fields[name] = field;
     return field;
   }
 
-  protected addAction(name: string, label: string, enabled = true): Action {
+  protected addAction(
+    name: string,
+    label: string,
+    enabled = true,
+    options: { submit?: boolean } = {},
+  ): Action {
     const action = new Action();
-    Object.assign(action, { name, label, enabled });
+    Object.assign(action, { name, label, enabled, submit: options.submit ?? false });
     this.actions[name] = action;
     return action;
   }

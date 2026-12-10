@@ -46,6 +46,13 @@ export function pathOf(form: A2uiForm, field: string): string | undefined {
   return Object.entries(form.fields).find(([, name]) => name === field)?.[0];
 }
 
+/** The action an A2UI event runs: the form's `events` mapping when it declares one (and only the
+ * events it lists), otherwise the object's action of the event's name. */
+export function actionFor(form: A2uiForm, object: ViewObject, event: string): string | undefined {
+  if (form.events) return Object.hasOwn(form.events, event) ? form.events[event] : undefined;
+  return Object.hasOwn(object.actions, event) ? event : undefined;
+}
+
 /** `createSurface.metadata`: the profile with each writable path's policy (`writable`: whether
  * the subscriber may write a field; a field it may not is left out). */
 export function surfaceMetadata<T extends ViewObject>(
@@ -117,7 +124,11 @@ export function genericFormFor(object: ViewObject): A2uiForm {
       for (const [name, field] of Object.entries(o.fields)) {
         const id = ids(`field_${name}`);
         children.push(id);
-        out.push(ui.textField(id, `/fields/${escapeKey(name)}`, field.label, field.schema));
+        out.push(
+          ui.textField(id, `/fields/${escapeKey(name)}`, field.label, field.schema, {
+            required: field.required,
+          }),
+        );
       }
       const buttons: string[] = [];
       for (const action of Object.values(o.actions)) {
