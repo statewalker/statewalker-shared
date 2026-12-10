@@ -21,8 +21,8 @@ packages/
   shared-logger-pino   pino-backed Logger
   shared-registry      newRegistry: LIFO cleanup callbacks
   shared-slots         Slots bus, defineSlot / defineKeyedSlot
-  shared-views         View objects served as A2UI surfaces (private until released)
-  shared-views-react   React renderer of those surfaces on @a2ui/web_core (private until released)
+  shared-views         View objects served as A2UI surfaces
+  shared-views-react   React renderer of those surfaces on @a2ui/web_core
 
 shared-logger-pino --> shared-logger --> shared-adapters
 shared-views-react --> shared-views --> shared-baseclass
