@@ -86,7 +86,8 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
       const surfaceId = event.id;
       const path = pathOf(formOf(object), event.field);
       if (path) send({ version, updateDataModel: { surfaceId, path, value: event.value } });
-      send({ version, updateDataModel: { surfaceId, path: VERSION_PATH, value: object.version } });
+      // The write's own number: by delivery time, a derived write may have moved the version on.
+      send({ version, updateDataModel: { surfaceId, path: VERSION_PATH, value: event.seq } });
     } else if (event.kind === "removed") {
       close(event.id);
     }

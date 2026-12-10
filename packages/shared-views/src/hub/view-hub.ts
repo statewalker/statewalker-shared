@@ -90,7 +90,8 @@ export class ViewHub {
   }
 
   /** Checks a write and applies it, ordered after every earlier change: the field takes the
-   * value, the object the write's number as its version. Drafts: the last writer wins. */
+   * value, the object the write's number as its version. Drafts: the last writer wins. Then the
+   * field and the object are notified (`onUpdate`), after the hub's own listeners. */
   write(w: FieldWrite): Outcome {
     const object = this.objects.get(w.id);
     if (!object) return { accepted: false, refusal: "gone" };
@@ -109,7 +110,13 @@ export class ViewHub {
     if (writer !== undefined && w.writeId !== undefined) {
       this.writers.set(writer, { writeId: w.writeId, seq });
     }
-    this.emit({ seq, kind: "field", id: w.id, field: w.field, value: field.value, by: w.by });
+    try {
+      this.emit({ seq, kind: "field", id: w.id, field: w.field, value: field.value, by: w.by });
+    } finally {
+      // After the event, so a write derived in an `onUpdate` listener is ordered after this one.
+      field.notify();
+      object.notify();
+    }
     return { accepted: true, seq };
   }
 
