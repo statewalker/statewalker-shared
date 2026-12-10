@@ -40,8 +40,11 @@ const registry = createRegistry().registerComponent("Gauge", Gauge, {
   value)` sends the value of the bound path through `ClientStub.write`, which shows it at once,
   pending, and settles it with the hub's answer.
 - A component bound to a field this subscriber may not write
-  (`metadata.extensions.sw_views.readOnly`) gets `readOnly: true`; the basic TextField renders
-  disabled and its `write` does nothing.
+  (`metadata.extensions.sw_views.readOnly`) gets `readOnly: true`; the basic TextField,
+  ChoicePicker and CheckBox render disabled and their `write` does nothing.
+- A ChoicePicker's value is a list of strings, as A2UI 1.0 holds a choice: radio buttons write a
+  list of one (`mutuallyExclusive`, the default), checkboxes the whole list
+  (`multipleSelection`). A CheckBox writes a boolean.
 - A Button runs its event through web_core, which resolves the event's context (the version
   shown, as `base`), and the mirror hands it to `ClientStub.run`. The run shows busy while out;
   a failed run, or one interrupted by a reconnection (its outcome unknown), shows next to the

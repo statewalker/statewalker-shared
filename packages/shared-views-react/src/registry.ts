@@ -1,5 +1,5 @@
 // The component registry: the React component that renders each A2UI component type. The basic
-// ones (Card, Column, Row, Text, TextField, Button) come with the renderer; an app adds its own
+// ones (Card, Column, Row, Text, TextField, ChoicePicker, CheckBox, Button) come with the renderer; an app adds its own
 // (a map, an editor) with `registerComponent`, or passes them as a catalog object. A type with no
 // component renders a visible fallback.
 
