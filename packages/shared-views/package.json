@@ -44,7 +44,7 @@
     "@statewalker/shared-baseclass": "workspace:^"
   },
   "devDependencies": {
-    "@a2ui/web_core": "0.15.0",
+    "@a2ui/web_core": "catalog:",
     "rimraf": "catalog:",
     "tsdown": "catalog:",
     "typescript": "catalog:",
