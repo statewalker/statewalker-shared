@@ -4,8 +4,10 @@ import { NodeResolver, type SurfaceModel } from "@a2ui/web_core";
 import type { ClientStub } from "@statewalker/shared-views";
 import { useEffect, useState } from "react";
 import { createRegistry } from "./components.js";
+import type { FileFunctions } from "./files.js";
 import { SurfaceMirror } from "./mirror.js";
 import { RootNode, SurfaceCtx, useClientChanges, useOutcomes, useSignal } from "./node.js";
+import { FilePreview, Transfers } from "./preview.js";
 import type { ComponentCatalog, ComponentRegistry } from "./registry.js";
 
 export interface RegistryOptions {
@@ -13,6 +15,8 @@ export interface RegistryOptions {
   registry?: ComponentRegistry;
   /** Components added over the registry's, by type (a catalog object). */
   components?: ComponentCatalog;
+  /** The host's file functions, for the profile's openFile and uploadFile. */
+  files?: FileFunctions;
 }
 
 /** A mirror of a client stub's surfaces in web_core, for as long as the calling component is
@@ -26,14 +30,15 @@ export function useSurfaceMirror(
     (options.registry ?? createRegistry()).extend(options.components),
   );
   const [mirror, setMirror] = useState<SurfaceMirror>();
+  const files = options.files;
   useEffect(() => {
-    const m = new SurfaceMirror(client, registry);
+    const m = new SurfaceMirror(client, registry, { files });
     setMirror(m);
     return () => {
       m.dispose();
       setMirror(undefined);
     };
-  }, [client, registry]);
+  }, [client, registry, files]);
   return mirror;
 }
 
@@ -54,7 +59,12 @@ export function ViewsSurfaces(props: ViewsSurfacesProps) {
   return props.mirror ? (
     <SurfaceList mirror={props.mirror} />
   ) : (
-    <OwnMirror client={props.client} registry={props.registry} components={props.components} />
+    <OwnMirror
+      client={props.client}
+      registry={props.registry}
+      components={props.components}
+      files={props.files}
+    />
   );
 }
 
@@ -93,6 +103,8 @@ function SurfaceView({ mirror, surface }: { mirror: SurfaceMirror; surface: Surf
       <section className="sw-surface" data-surface={surface.id}>
         {root ? <RootNode node={root} /> : null}
         <Refusal mirror={mirror} surfaceId={surface.id} />
+        <Transfers mirror={mirror} surfaceId={surface.id} />
+        <FilePreview mirror={mirror} surfaceId={surface.id} />
       </section>
     </SurfaceCtx.Provider>
   );

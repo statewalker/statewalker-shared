@@ -7,7 +7,9 @@
 // web_core's own two-way binding writes only to its local model: renderers never use it. They
 // write through the stub (`client.write`), whose change comes back here. Actions web_core
 // dispatches (a Button's event, its context resolved, `base` among it) go out through
-// `client.run`.
+// `client.run`. The client functions openFile and uploadFile (Buttons whose action calls them) run
+// here too, through the host's `FileFunctions`: their transfers and the opened file's preview
+// are this mirror's state, shown to this client only.
 
 import {
   type ActionPayload,
@@ -25,10 +27,44 @@ import {
   type WriteOutcome,
   type WriteRefusal,
 } from "@statewalker/shared-views";
+import {
+  browserPickFiles,
+  type FileFunctions,
+  fileFunctions,
+  pickProblem,
+  toBlob,
+  type UploadArgs,
+} from "./files.js";
 import type { ComponentRegistry } from "./registry.js";
 
-/** `outcome`: a write or a run through the mirror settled (see `refusal` and `runOutcome`). */
-export type MirrorChange = "created" | "deleted" | "outcome";
+/** `outcome`: a write or a run through the mirror settled (see `refusal` and `runOutcome`);
+ * `transfer`: a file transfer started or settled, or a preview opened or closed. */
+export type MirrorChange = "created" | "deleted" | "outcome" | "transfer";
+
+/** A file transfer of this client on a surface: an open or an upload. */
+export interface Transfer {
+  id: number;
+  kind: "open" | "upload";
+  /** What it is about: a URI or file names. */
+  name: string;
+  status: "running" | "done" | "failed";
+  error?: string;
+}
+
+/** An opened file, ready to preview. */
+export interface Preview {
+  name: string;
+  type: string;
+  blob: Blob;
+}
+
+export interface MirrorOptions {
+  /** The host's file functions (without them, openFile and uploadFile say files are not
+   * available). */
+  files?: FileFunctions;
+}
+
+const NO_FILES = "files are not available here";
 
 export class SurfaceMirror {
   readonly processor: MessageProcessor;
@@ -43,13 +79,25 @@ export class SurfaceMirror {
   private readonly listeners = new Set<(surfaceId: string, change: MirrorChange) => void>();
   private readonly offClient: () => void;
   private isDisposed = false;
+  private readonly fileTransfers = new Map<string, Transfer[]>();
+  private readonly previews = new Map<string, Preview>();
+  private nextTransfer = 1;
+  private readonly files?: FileFunctions;
 
   /** `registry`: the components to render with; its catalog is what web_core resolves with. */
   constructor(
     readonly client: ClientStub,
     readonly registry: ComponentRegistry,
+    options: MirrorOptions = {},
   ) {
-    this.processor = new MessageProcessor([registry.catalog()], (action) => void this.run(action), {
+    this.files = options.files;
+    const catalog = registry.catalog(
+      fileFunctions({
+        openFile: (surfaceId, args) => this.openFile(surfaceId, args.uri),
+        uploadFile: (surfaceId, args) => this.uploadFile(surfaceId, args),
+      }),
+    );
+    this.processor = new MessageProcessor([catalog], (action) => void this.run(action), {
       // Strict, but a component type the catalog lacks resolves as an `unknown-type` node (the
       // renderer shows a fallback for it) instead of refusing the whole update.
       validationConfig: { ...STRICT_VALIDATION, allowUnknownElements: true },
@@ -101,6 +149,69 @@ export class SurfaceMirror {
     return this.outcomes.get(JSON.stringify([surfaceId, event]));
   }
 
+  /** This client's file transfers on a surface, oldest first (settled ones are kept until the
+   * next transfer starts there). */
+  transfers(surfaceId: string): readonly Transfer[] {
+    return this.fileTransfers.get(surfaceId) ?? [];
+  }
+
+  /** The file opened on a surface, to preview (undefined: none, or closed). */
+  preview(surfaceId: string): Preview | undefined {
+    return this.previews.get(surfaceId);
+  }
+
+  closePreview(surfaceId: string): void {
+    if (this.previews.delete(surfaceId)) this.emit(surfaceId, "transfer");
+  }
+
+  /** Opens a file through the host, then previews it (what the openFile function does). */
+  async openFile(surfaceId: string, uri: string): Promise<void> {
+    const t = this.startTransfer(surfaceId, "open", uri);
+    try {
+      if (!this.files) throw new Error(NO_FILES);
+      const opened = await this.files.openFile({ surfaceId, uri });
+      const blob = await toBlob(opened);
+      if (this.isDisposed) return;
+      this.previews.set(surfaceId, { name: opened.name, type: opened.type, blob });
+      this.settle(surfaceId, t);
+    } catch (error) {
+      this.settle(surfaceId, t, error);
+    }
+  }
+
+  /** Lets the person pick files, checks them against the call's limits, stages each through the
+   * host and writes what they staged to the draft at `field` (what the uploadFile function does).
+   * A cancelled pick does nothing. */
+  async uploadFile(surfaceId: string, args: UploadArgs): Promise<void> {
+    if (!this.files) {
+      this.settle(
+        surfaceId,
+        this.startTransfer(surfaceId, "upload", args.field),
+        new Error(NO_FILES),
+      );
+      return;
+    }
+    const pick = this.files.pickFiles ?? browserPickFiles;
+    const multiple = args.maxFiles === undefined || args.maxFiles > 1;
+    const picked = await pick({ ...(args.accept ? { accept: args.accept } : {}), multiple });
+    if (!picked.length || this.isDisposed) return;
+    const t = this.startTransfer(surfaceId, "upload", picked.map((f) => f.name).join(", "));
+    try {
+      const problem = pickProblem(picked, args);
+      if (problem) throw new Error(problem);
+      const staged: Json[] = [];
+      for (const f of picked) {
+        const request = { surfaceId, field: args.field, name: f.name, type: f.type, size: f.size };
+        staged.push(await this.files.uploadFile(request, f));
+      }
+      const outcome = await this.write(surfaceId, args.field, staged);
+      if (!outcome.accepted) throw new Error(`${outcome.refusal}: ${outcome.detail ?? ""}`);
+      this.settle(surfaceId, t);
+    } catch (error) {
+      this.settle(surfaceId, t, error);
+    }
+  }
+
   /** Called when a surface is created or deleted here, or an outcome settles; returns the
    * unsubscriber. */
   onChange(listener: (surfaceId: string, change: MirrorChange) => void): () => void {
@@ -136,6 +247,28 @@ export class SurfaceMirror {
       this.emit(surfaceId, "outcome");
     });
     return run;
+  }
+
+  private startTransfer(surfaceId: string, kind: Transfer["kind"], name: string): Transfer {
+    const t: Transfer = { id: this.nextTransfer++, kind, name, status: "running" };
+    const running = this.transfers(surfaceId).filter((x) => x.status === "running");
+    this.fileTransfers.set(surfaceId, [...running, t]);
+    this.emit(surfaceId, "transfer");
+    return t;
+  }
+
+  private settle(surfaceId: string, t: Transfer, error?: unknown): void {
+    const list = this.transfers(surfaceId);
+    const settled: Transfer =
+      error === undefined
+        ? { ...t, status: "done" }
+        : { ...t, status: "failed", error: error instanceof Error ? error.message : String(error) };
+    if (!list.some((x) => x.id === t.id)) return;
+    this.fileTransfers.set(
+      surfaceId,
+      list.map((x) => (x.id === t.id ? settled : x)),
+    );
+    this.emit(surfaceId, "transfer");
   }
 
   private lastRefusal(surfaceId: string): WriteRefusal | undefined {

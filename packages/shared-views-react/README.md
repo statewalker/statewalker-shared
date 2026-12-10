@@ -58,12 +58,46 @@ const registry = createRegistry().registerComponent("Gauge", Gauge, {
 - The registry is read once, when a mirror is created: register an app's components before
   rendering.
 
+## Files: openFile and uploadFile
+
+A Button whose action is `{ functionCall: { call: "openFile", args: { uri } } }` or `{ call:
+"uploadFile", args: { field, maxFiles?, maxSize?, accept? } }` runs one of the profile's client
+functions. The bytes never travel in A2UI frames: the host moves them through the `FileFunctions`
+it gives the mirror (`new SurfaceMirror(client, registry, { files })`, or `files` on
+`ViewsSurfaces` / `useSurfaceMirror`):
+
+```ts
+const files: FileFunctions = {
+  openFile: ({ surfaceId, uri }) => …,              // { name, type, content: Blob | AsyncIterable<Uint8Array> }
+  uploadFile: ({ surfaceId, field, name, type, size }, blob) => …, // what the draft holds for the file
+  pickFiles: (options) => …,                        // optional: the browser's file chooser by default
+};
+```
+
+- **uploadFile** lets the person pick files, refuses a pick over `maxFiles`, over `maxSize` (bytes
+  per file) or off `accept` (MIME types, `type/*`, `.ext`) before anything is sent, stages each file
+  through the host, and writes the list of what they staged to the draft at `field`.
+- **openFile** opens the file through the host and previews it in a dialog with a download link.
+- Each transfer shows on its surface (`role="status"`), to this client only, with its error when it
+  fails. Without `files`, both say files are not available here.
+- **Previews are client-side and sandboxed** (`previewKind`): the app picks how to show a file from
+  an allowlist by extension, never from the type the file claims; a claimed type that disagrees
+  makes it download only. Images (png, jpeg, gif, webp, svg) show in an `img`, where no script
+  runs; text, Markdown (escaped, then formatted; links stay text) and JSON in a `sandbox=""`
+  `srcdoc` frame with a `default-src 'none'` CSP; a PDF (starting with `%PDF-`) in a frame of a blob
+  the app typed `application/pdf`, since browsers refuse PDFs in sandboxed frames; anything else is
+  download only, as `application/octet-stream`. A preview never opens in a new tab: a blob opened
+  there runs in the app's origin.
+
 ## API
 
 - `ViewsSurfaces` — every surface of a client stub (or of a given `mirror`), in arrival order.
 - `ViewsSurface` — one surface of a mirror.
 - `useSurfaceMirror(client, { registry, components })` — a mirror for a component's lifetime.
-- `SurfaceMirror` — the client stub's surfaces in web_core (`errors`: what web_core refused).
+- `SurfaceMirror` — the client stub's surfaces in web_core (`errors`: what web_core refused;
+  `transfers`, `preview`, `closePreview`, `openFile`, `uploadFile` for files).
+- `FileFunctions`, `OpenedFile`, `UploadRequest`, `Transfers`, `FilePreview`, `PreviewBody`,
+  `previewKind`, `renderMarkdown`, `accepts`, `formatSize`, `browserPickFiles` — files.
 - `ComponentRegistry`, `createRegistry(extra)`, `basicComponents` — the components by type;
   `registerComponent(type, component, schema?)`, `register(catalog)`, `extend(catalog)`.
 - `ComponentProps` — what a registered component gets: resolved `props`, `node`, `client`,
