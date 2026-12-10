@@ -45,7 +45,7 @@
     "@statewalker/shared-views": "workspace:^"
   },
   "peerDependencies": {
-    "react": "^19.0.0"
+    "react": "catalog:peers"
   },
   "devDependencies": {
     "@testing-library/dom": "catalog:",
