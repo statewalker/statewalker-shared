@@ -1,5 +1,5 @@
-import { draftProblem } from "../objects/schema.js";
-import type { Field, ViewObject } from "../objects/view-object.js";
+import { draftProblem, submitProblem } from "../objects/schema.js";
+import type { Field, Json, ViewObject } from "../objects/view-object.js";
 import type { ViewTypes } from "../objects/view-type.js";
 
 /** A change of the hub, numbered by its one sequence. */
@@ -12,8 +12,11 @@ export type HubEvent =
  * - `gone`: no such object (or one its writer may not see);
  * - `not-writable`: no such field (or one its writer may not write);
  * - `invalid`: the value does not fit the field's schema;
- * - `stale`: changed by someone else since the version its writer saw (versioned fields). */
-export type Refusal = "stale" | "invalid" | "not-writable" | "gone";
+ * - `stale`: changed by someone else since the version its writer saw (versioned fields and
+ *   actions);
+ * - `disabled`: the action is not enabled;
+ * - `unhandled`: no handler runs the action. */
+export type Refusal = "stale" | "invalid" | "not-writable" | "gone" | "disabled" | "unhandled";
 
 /** A write's or a run's answer: the change's number, or why it was refused. */
 export type Outcome =
@@ -33,9 +36,48 @@ export interface FieldWrite {
    * `duplicate` and not applied again. */
   session?: string;
   writeId?: number;
-  /** The object version the writer saw (for versioned fields; not checked yet). */
+  /** The object version the writer saw: a write to a versioned field is refused `stale` when
+   * someone else changed the object after it. Without one (the app's own writes), not checked. */
   base?: number;
 }
+
+/** A run of an object's action. */
+export interface ActionRun {
+  /** The object's id. */
+  id: string;
+  action: string;
+  /** Who runs it: a client id. */
+  by: string;
+  /** The runner's session: its own changes since `base` do not make the run stale. */
+  session?: string;
+  /** The object version the runner saw: the run is refused `stale` when someone else changed the
+   * object after it. Without one (the app's own runs), not checked. */
+  base?: number;
+  /** What the action event carried besides its base. */
+  input?: Json;
+}
+
+/** What an action's handler gets. */
+export interface ActionContext {
+  hub: ViewHub;
+  object: ViewObject;
+  input: Json;
+  by: string;
+}
+
+/** Runs an action; returns nothing when done, or why it refuses. */
+export type ActionHandler = (
+  context: ActionContext,
+) => ActionRefusal | undefined | Promise<ActionRefusal | undefined>;
+
+/** A handler's refusal. */
+export interface ActionRefusal {
+  refusal: "invalid" | "stale";
+  detail?: string;
+}
+
+/** How many changes per object the stale check remembers; an older base is refused `stale`. */
+const KEEP_CHANGES = 1000;
 
 /**
  * The authority over a set of published view objects: it publishes and removes them, numbers every
@@ -49,6 +91,11 @@ export class ViewHub {
   private readonly queue: HubEvent[] = [];
   /** Per writer session (`by#session`): the number and seq of its last applied write. */
   private readonly writers = new Map<string, { writeId: number; seq: number }>();
+  /** Per object: who made its remembered changes (for the stale check), oldest first. */
+  private readonly changes = new Map<string, { seq: number; writer: string }[]>();
+  /** Per object: changes up to this seq are forgotten. */
+  private readonly forgotten = new Map<string, number>();
+  private readonly handlers = new Map<string, ActionHandler>();
   private draining = false;
 
   /** `types`: the view types of the objects this hub serves, by name. */
@@ -78,6 +125,7 @@ export class ViewHub {
     const seq = ++this.seq;
     object.version = seq;
     this.objects.set(object.id, object);
+    this.forgotten.set(object.id, seq);
     this.emit({ seq, kind: "published", id: object.id });
     return object;
   }
@@ -85,6 +133,8 @@ export class ViewHub {
   /** Removes the object with this id; false if none is published. */
   remove(id: string): boolean {
     if (!this.objects.delete(id)) return false;
+    this.changes.delete(id);
+    this.forgotten.delete(id);
     this.emit({ seq: ++this.seq, kind: "removed", id });
     return true;
   }
@@ -102,11 +152,18 @@ export class ViewHub {
     if (last && w.writeId !== undefined && w.writeId <= last.writeId) {
       return { accepted: true, seq: last.seq, duplicate: true };
     }
+    if (field.policy === "versioned" && w.base !== undefined) {
+      const by = this.changedByOthers(object, w.base, writer ?? w.by);
+      if (by !== undefined) {
+        return { accepted: false, refusal: "stale", detail: `changed by ${by} since ${w.base}` };
+      }
+    }
     const problem = this.check(field, w.value);
     if (problem) return { accepted: false, refusal: "invalid", detail: `${w.field} ${problem}` };
     const seq = ++this.seq;
     field.value = structuredClone(w.value);
     object.version = seq;
+    this.remember(object.id, seq, writer ?? w.by);
     if (writer !== undefined && w.writeId !== undefined) {
       this.writers.set(writer, { writeId: w.writeId, seq });
     }
@@ -118,6 +175,71 @@ export class ViewHub {
       object.notify();
     }
     return { accepted: true, seq };
+  }
+
+  /** Binds the handler of an action for every object of a type; returns the unbinder. */
+  handle(type: string, action: string, handler: ActionHandler): () => void {
+    const key = `${type}/${action}`;
+    this.handlers.set(key, handler);
+    return () => {
+      if (this.handlers.get(key) === handler) this.handlers.delete(key);
+    };
+  }
+
+  /** Runs an action, checked like a versioned write: refused `gone` (no such object or action),
+   * `disabled`, `stale` (changed by someone else since `base`), `unhandled` (no handler), or
+   * `invalid` (a submit whose fields do not fit their full schemas, or the handler's refusal).
+   * Accepted, its `seq` is the hub's last change once the handler is done, so a handler that
+   * removes its own object still reports. */
+  async run(r: ActionRun): Promise<Outcome> {
+    const object = this.objects.get(r.id);
+    if (!object) return { accepted: false, refusal: "gone" };
+    const action = Object.hasOwn(object.actions, r.action) ? object.actions[r.action] : undefined;
+    if (!action) return { accepted: false, refusal: "gone", detail: `no action ${r.action}` };
+    if (!action.enabled) return { accepted: false, refusal: "disabled", detail: r.action };
+    if (r.base !== undefined) {
+      const writer = r.session !== undefined ? `${r.by}#${r.session}` : r.by;
+      const by = this.changedByOthers(object, r.base, writer);
+      if (by !== undefined) {
+        return { accepted: false, refusal: "stale", detail: `changed by ${by} since ${r.base}` };
+      }
+    }
+    const handler = this.handlers.get(`${object.type}/${r.action}`);
+    if (!handler) return { accepted: false, refusal: "unhandled", detail: r.action };
+    if (action.submit) {
+      const problems = Object.values(object.fields).flatMap((f) => {
+        const problem = submitProblem(f.schema, f.value, f.required);
+        return problem ? [`${f.name} ${problem}`] : [];
+      });
+      if (problems.length)
+        return { accepted: false, refusal: "invalid", detail: problems.join("; ") };
+    }
+    const refused = await handler({ hub: this, object, input: r.input ?? {}, by: r.by });
+    if (refused) return { accepted: false, ...refused };
+    return { accepted: true, seq: this.seq };
+  }
+
+  /** Who else (a client id, `?` when forgotten) changed `object` after the version `base`, its
+   * writer's own changes aside ("stale": changed by someone else since the writer looked). */
+  private changedByOthers(object: ViewObject, base: number, writer: string): string | undefined {
+    if (object.version <= base) return undefined;
+    // Before what the log knows (the publish, or evicted changes): refused, conservatively.
+    if (base < (this.forgotten.get(object.id) ?? object.version)) return "?";
+    const other = this.changes.get(object.id)?.find((c) => c.seq > base && c.writer !== writer);
+    return other?.writer.split("#")[0];
+  }
+
+  private remember(id: string, seq: number, writer: string): void {
+    let list = this.changes.get(id);
+    if (!list) {
+      list = [];
+      this.changes.set(id, list);
+    }
+    list.push({ seq, writer });
+    if (list.length > KEEP_CHANGES) {
+      const dropped = list.splice(0, list.length - KEEP_CHANGES);
+      this.forgotten.set(id, dropped[dropped.length - 1]?.seq ?? seq);
+    }
   }
 
   /** What is wrong with `value` for `field`: every policy takes a draft's check for now. */

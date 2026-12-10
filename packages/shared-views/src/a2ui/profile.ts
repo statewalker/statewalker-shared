@@ -3,10 +3,12 @@
 //
 //   server → client  createSurface · updateComponents · updateDataModel · deleteSurface
 //                    agentFunctionResponse (to the writer only)
-//   client → server  hello (first) · callAgentFunction setData
+//                    agentFunctionResponse to an action (its outcome, to the runner only)
+//   client → server  hello (first) · callAgentFunction setData · action
 
 import type { Refusal } from "../hub/view-hub.js";
 import type { FieldPolicy, Json } from "../objects/view-object.js";
+import { escapeKey } from "./paths.js";
 
 export const A2UI_VERSION = "1.0" as const;
 /** The catalog the surfaces name. */
@@ -38,6 +40,25 @@ export interface WriteAck {
 export function parseCallId(callId: string): { session: string; n: number } | undefined {
   const m = /^(.+)-(\d+)$/.exec(callId);
   return m?.[1] && m[2] ? { session: m[1], n: Number(m[2]) } : undefined;
+}
+
+/** Where a surface's data model holds the outcome of this connection's last run of an event:
+ * `/meta/actions/<event>` (sent to the runner only). */
+export const actionStatusPath = (event: string): string => `/meta/actions/${escapeKey(event)}`;
+
+/** The outcome of a run at `/meta/actions/<event>`: `running` (shown by the runner's client stub
+ * until the outcome arrives), `done`, or `failed` with `<refusal>: <detail>` as its error. */
+export interface ActionStatus {
+  status: "running" | "done" | "failed";
+  error: string;
+  /** The run's id, from the action's `metadata.extensions.sw_views.actionId` ("" when none). */
+  actionId: string;
+}
+
+/** An action's `metadata.extensions.sw_views`: the run's id `<session>-<n>`, which the outcome's
+ * `agentFunctionResponse` answers as its `functionCallId`. */
+export interface ActionProfile {
+  actionId: string;
 }
 
 /** A data binding: the value at `path` in the surface's data model. */
@@ -109,4 +130,18 @@ export interface CallAgentFunction {
   };
 }
 
-export type ClientFrame = Hello | CallAgentFunction;
+/** An A2UI 1.0 action: a component's event, its context's bindings resolved. In the profile its
+ * context carries `base` (the object version it was run on) and its metadata an `actionId`. */
+export interface ActionFrame {
+  version: typeof A2UI_VERSION;
+  action: {
+    name: string;
+    surfaceId: string;
+    sourceComponentId: string;
+    timestamp: string;
+    context: Json;
+    metadata?: { extensions?: Json };
+  };
+}
+
+export type ClientFrame = Hello | CallAgentFunction | ActionFrame;

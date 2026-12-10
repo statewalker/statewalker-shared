@@ -6,19 +6,28 @@
 //   hub "field"      → updateDataModel at the field's path, then at /meta/version
 //   hub "removed"    → deleteSurface
 //   callAgentFunction setData → hub.write → agentFunctionResponse (to this connection only)
+//   action → hub.run → updateDataModel /meta/actions/<event> (while the surface is shown) and
+//            agentFunctionResponse to its actionId, both to this connection only
 
 import {
   type A2uiForm,
+  actionFor,
   fieldAt,
   genericFormFor,
   pathOf,
   surfaceDataModel,
   surfaceMetadata,
 } from "../a2ui/form.js";
+import { setPath } from "../a2ui/paths.js";
 import {
   A2UI_VERSION,
+  type ActionFrame,
+  type ActionProfile,
+  type ActionStatus,
+  actionStatusPath,
   type CallAgentFunction,
   type ClientFrame,
+  PROFILE_KEY,
   parseCallId,
   SET_DATA,
   type ServerFrame,
@@ -26,7 +35,7 @@ import {
   VIEWS_CATALOG_ID,
 } from "../a2ui/profile.js";
 import type { HubEvent, Outcome, ViewHub } from "../hub/view-hub.js";
-import type { ViewObject } from "../objects/view-object.js";
+import type { Json, ViewObject } from "../objects/view-object.js";
 import { onFrames, type Port } from "./port.js";
 
 export interface ServeOptions {
@@ -41,6 +50,9 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
   const version = A2UI_VERSION;
   /** The surfaces this connection shows. */
   const shown = new Set<string>();
+  /** Per surface: this connection's last run outcome of each event (its own, never sent to
+   * another connection). */
+  const runs = new Map<string, Record<string, ActionStatus>>();
   /** Who is connected, from its `hello`. */
   let clientId = "";
   let offHub: (() => void) | undefined;
@@ -66,13 +78,15 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
       },
     });
     send({ version, updateComponents: { surfaceId, components: form.components(object) } });
-    send({
-      version,
-      updateDataModel: { surfaceId, path: "/", value: surfaceDataModel(form, object) },
-    });
+    let model = surfaceDataModel(form, object);
+    for (const [event, status] of Object.entries(runs.get(surfaceId) ?? {})) {
+      model = setPath(model, actionStatusPath(event), status);
+    }
+    send({ version, updateDataModel: { surfaceId, path: "/", value: model } });
   };
 
   const close = (surfaceId: string) => {
+    runs.delete(surfaceId);
     if (shown.delete(surfaceId)) send({ version, deleteSurface: { surfaceId } });
   };
 
@@ -125,6 +139,9 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     if (!field) {
       return respond(id, { accepted: false, refusal: "not-writable", detail: args.path });
     }
+    if (object.fields[field]?.policy === "versioned" && typeof args.base !== "number") {
+      return respond(id, { accepted: false, refusal: "stale", detail: "no base version" });
+    }
     const callId = parseCallId(id);
     const before = hub.seq;
     let outcome: Outcome;
@@ -146,11 +163,62 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     respond(id, outcome);
   };
 
+  /** An action: the hub runs the action its event maps to. The outcome goes to this connection
+   * only: at `/meta/actions/<event>` while the surface is still shown, and as the
+   * `agentFunctionResponse` to its actionId (when it has one), so a run whose handler removed
+   * its own surface still reports. A run without a `base` is refused `stale`. */
+  const act = async ({ action: a }: ActionFrame) => {
+    const extensions = (a.metadata?.extensions ?? {}) as Json;
+    const actionId = (extensions[PROFILE_KEY] as Partial<ActionProfile> | undefined)?.actionId;
+    const { base, ...input } = (a.context ?? {}) as Json;
+    const object = hub.get(a.surfaceId);
+    const name =
+      object && shown.has(a.surfaceId) ? actionFor(formOf(object), object, a.name) : undefined;
+    let outcome: Outcome;
+    if (!name) outcome = { accepted: false, refusal: "gone", detail: `no action ${a.name}` };
+    else if (typeof base !== "number") {
+      outcome = { accepted: false, refusal: "stale", detail: "no base version" };
+    } else {
+      const runId = typeof actionId === "string" ? parseCallId(actionId) : undefined;
+      try {
+        outcome = await hub.run({
+          id: a.surfaceId,
+          action: name,
+          by: clientId,
+          base,
+          input,
+          ...(runId ? { session: runId.session } : {}),
+        });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        outcome = {
+          accepted: false,
+          refusal: "unhandled",
+          detail: `the handler failed: ${detail}`,
+        };
+      }
+    }
+    const status: ActionStatus = {
+      status: outcome.accepted ? "done" : "failed",
+      error: outcome.accepted
+        ? ""
+        : `${outcome.refusal}${outcome.detail ? `: ${outcome.detail}` : ""}`,
+      actionId: typeof actionId === "string" ? actionId : "",
+    };
+    if (shown.has(a.surfaceId)) {
+      runs.set(a.surfaceId, { ...runs.get(a.surfaceId), [a.name]: status });
+      const path = actionStatusPath(a.name);
+      send({ version, updateDataModel: { surfaceId: a.surfaceId, path, value: status } });
+    }
+    if (typeof actionId === "string" && actionId) respond(actionId, outcome);
+  };
+
   const offFrames = onFrames(port, (raw) => {
     options.onFrame?.("in", raw);
     const frame = raw as ClientFrame;
     if (!frame || typeof frame !== "object") return;
     if ("callAgentFunction" in frame) return call(frame);
+    if ("action" in frame) return void act(frame);
     if ("hello" in frame) {
       clientId = frame.hello.clientId;
       offHub?.();

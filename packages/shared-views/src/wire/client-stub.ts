@@ -7,12 +7,18 @@
 // is older than the write (a stale echo for this client) and stays hidden under the layer; after
 // it, the server's value shows (this write's, or a later writer's). A refused write drops its
 // layer and is recorded in `refusals`, for this client only.
+//
+// Actions: `run` sends an A2UI action with an actionId `<session>-<n>` in its metadata and shows
+// the run as `running` at `/meta/actions/<event>` (a local layer) until its outcome arrives as the
+// `agentFunctionResponse` to that id, which comes even when the run removed its own surface.
 
 import { Notifier } from "@statewalker/shared-baseclass";
-import { deletePath, pathParts, setPath } from "../a2ui/paths.js";
+import { deletePath, escapeKey, getPath, pathParts, setPath } from "../a2ui/paths.js";
 import {
   A2UI_VERSION,
   type A2uiComponent,
+  type ActionStatus,
+  actionStatusPath,
   type ClientFrame,
   PROFILE_KEY,
   SET_DATA,
@@ -22,7 +28,7 @@ import {
   type WriteAck,
 } from "../a2ui/profile.js";
 import type { Refusal } from "../hub/view-hub.js";
-import type { Json } from "../objects/view-object.js";
+import type { FieldPolicy, Json } from "../objects/view-object.js";
 import { onFrames, type Port } from "./port.js";
 
 /** A surface as the client stub holds it. */
@@ -37,8 +43,9 @@ export interface ClientSurface {
   readonly profile?: SurfaceProfile;
 }
 
-/** `refusal`: one of this client's writes was refused (see `refusals`). */
-export type ClientChange = "created" | "components" | "data" | "refusal" | "deleted";
+/** `refusal`: one of this client's writes was refused (see `refusals`); `action`: one of its runs
+ * settled (see `lastRun`). */
+export type ClientChange = "created" | "components" | "data" | "refusal" | "deleted" | "action";
 
 export interface ClientStubOptions {
   /** The catalogs this subscriber renders (default: `[VIEWS_CATALOG_ID]`). */
@@ -51,6 +58,21 @@ export interface ClientStubOptions {
 export type WriteOutcome =
   | ({ accepted: true } & WriteAck)
   | { accepted: false; refusal: Refusal; detail: string };
+
+/** A run's outcome: accepted as the hub's change `seq` (its last once the handler was done), or
+ * refused. */
+export type RunOutcome = WriteOutcome;
+
+/** An A2UI event to run on a surface, as a button or a menu item sends it. */
+export interface ActionEvent {
+  /** The event's name (the button's `action.event.name`). */
+  name: string;
+  /** The event's context, its bindings resolved; the profile's buttons put the object version
+   * they were pressed on in it as `base`. */
+  context?: Json;
+  /** The component that sent it (default: the event's name). */
+  sourceComponentId?: string;
+}
 
 /** One of this client's writes the server refused. */
 export interface WriteRefusal {
@@ -84,6 +106,13 @@ interface Pending {
   resolve(outcome: WriteOutcome): void;
 }
 
+interface Running {
+  surfaceId: string;
+  event: string;
+  actionId: string;
+  resolve(outcome: RunOutcome): void;
+}
+
 export class ClientStub {
   private readonly surfaces = new Map<string, Surface>();
   private readonly changes = new Notifier<{ surfaceId: string; change: ClientChange }>();
@@ -91,6 +120,11 @@ export class ClientStub {
   private readonly supportedCatalogIds: string[];
   /** This client's writes still waiting for their answer, in the order they were sent. */
   private pending: Pending[] = [];
+  /** This client's runs still waiting for their outcome. */
+  private running: Running[] = [];
+  /** Per surface and event: the outcome of the last run from here. */
+  private readonly lastRuns = new Map<string, Promise<RunOutcome>>();
+  /** Numbers this stub's writes and runs (one sequence: their ids never collide). */
   private nextWrite = 1;
   /** The writes the server refused (the latest last, at most 20). */
   readonly refusals: WriteRefusal[] = [];
@@ -166,14 +200,32 @@ export class ClientStub {
     );
   }
 
+  /** The field policy of a path on a surface (undefined: not writable). */
+  policy(surfaceId: string, path: string): FieldPolicy | undefined {
+    const policies = this.surfaces.get(surfaceId)?.profile?.policies ?? {};
+    const normal = `/${pathParts(path).map(escapeKey).join("/")}`;
+    return Object.hasOwn(policies, normal) ? policies[normal] : undefined;
+  }
+
+  /** The object version the server last sent for a surface, read at its profile's
+   * `versionPath`. */
+  version(surfaceId: string): number | undefined {
+    const s = this.surfaces.get(surfaceId);
+    const version = s?.profile ? getPath(s.dataModel, s.profile.versionPath) : undefined;
+    return typeof version === "number" ? version : undefined;
+  }
+
   /** Writes the whole value at `path` (a field's path): shown here at once, sent to the server as
-   * `setData`; resolves with the server's answer. */
+   * `setData`; resolves with the server's answer. A write to a versioned path carries the version
+   * shown here as its `base`. */
   write(surfaceId: string, path: string, value: unknown): Promise<WriteOutcome> {
+    const base = this.policy(surfaceId, path) === "versioned" ? this.version(surfaceId) : undefined;
     return new Promise((resolve) => {
       const p: Pending = {
         surfaceId,
         path,
         value: structuredClone(value),
+        ...(base !== undefined ? { base } : {}),
         callId: `${this.session}-${this.nextWrite++}`,
         resolve,
       };
@@ -181,6 +233,36 @@ export class ClientStub {
       this.sendWrite(p);
       this.dataChanged(surfaceId);
     });
+  }
+
+  /** Runs an A2UI event on a surface: sends it as an `action` with an actionId, shows it
+   * `running` at `/meta/actions/<event>` here, and resolves with its outcome. */
+  run(surfaceId: string, event: ActionEvent): Promise<RunOutcome> {
+    const actionId = `${this.session}-${this.nextWrite++}`;
+    let resolve!: (outcome: RunOutcome) => void;
+    const outcome = new Promise<RunOutcome>((r) => {
+      resolve = r;
+    });
+    this.running.push({ surfaceId, event: event.name, actionId, resolve });
+    this.lastRuns.set(runKey(surfaceId, event.name), outcome);
+    this.send({
+      version: A2UI_VERSION,
+      action: {
+        name: event.name,
+        surfaceId,
+        sourceComponentId: event.sourceComponentId ?? event.name,
+        timestamp: new Date().toISOString(),
+        context: structuredClone(event.context ?? {}),
+        metadata: { extensions: { [PROFILE_KEY]: { actionId } } },
+      },
+    });
+    this.dataChanged(surfaceId);
+    return outcome;
+  }
+
+  /** The outcome of the last run of an event on a surface from here (undefined: none). */
+  lastRun(surfaceId: string, event: string): Promise<RunOutcome> | undefined {
+    return this.lastRuns.get(runKey(surfaceId, event));
   }
 
   /** Called after each change of a surface; returns the unsubscriber. */
@@ -227,14 +309,20 @@ export class ClientStub {
     if (!outcome.accepted) this.changed(p.surfaceId, "refusal");
   }
 
-  /** The surface's model as shown: the server's, each pending write laid over it in order. */
+  /** The surface's model as shown: the server's, each pending write laid over it in order, and
+   * each run waiting for its outcome shown `running`. */
   private shown(surfaceId: string, s: Surface): Json {
     if (s.shown) return s.shown;
     let model = s.dataModel;
     const layers = this.pending.filter((p) => p.surfaceId === surfaceId);
-    if (layers.length) {
+    const runs = this.running.filter((r) => r.surfaceId === surfaceId);
+    if (layers.length || runs.length) {
       model = structuredClone(model);
       for (const { path, value } of layers) model = applyUpdate(model, path, value);
+      for (const { event, actionId } of runs) {
+        const running: ActionStatus = { status: "running", error: "", actionId };
+        model = applyUpdate(model, actionStatusPath(event), running);
+      }
     }
     s.shown = model;
     return model;
@@ -287,6 +375,18 @@ export class ClientStub {
       if (this.surfaces.delete(surfaceId)) this.changed(surfaceId, "deleted");
     } else if ("agentFunctionResponse" in frame) {
       const response = frame.agentFunctionResponse;
+      const run = this.running.find((x) => x.actionId === response.functionCallId);
+      if (run) {
+        this.running = this.running.filter((x) => x !== run);
+        run.resolve(
+          "error" in response
+            ? { accepted: false, refusal: response.error.code, detail: response.error.message }
+            : { accepted: true, ...response.value },
+        );
+        this.dataChanged(run.surfaceId);
+        this.changed(run.surfaceId, "action");
+        return;
+      }
       const p = this.pending.find((x) => x.callId === response.functionCallId);
       if (!p) return;
       this.settle(
@@ -313,6 +413,8 @@ function applyUpdate(model: Json, path: string, value: unknown): Json {
   else setPath(model, path, value);
   return model;
 }
+
+const runKey = (surfaceId: string, event: string) => JSON.stringify([surfaceId, event]);
 
 /** `a` is at, above or below `b`. */
 function overlaps(a: string, b: string): boolean {

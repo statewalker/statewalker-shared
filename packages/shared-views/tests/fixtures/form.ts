@@ -1,5 +1,5 @@
 // Test fixture (ported from the views-a2ui prototype): a place to describe, its fields drafts that
-// people and agents fill, with Submit and Reset view.
+// people and agents fill, with Submit (which checks every field's full schema) and Reset view.
 
 import { defineViewType, ui, ViewObject } from "../../src/index.js";
 
@@ -9,17 +9,17 @@ export class Form extends ViewObject {
   constructor(id: string) {
     super(id);
     this.title = "Describe a place";
-    this.addField("name", { title: "Name", type: "string", maxLength: 60 }, "");
+    const required = { required: true };
+    this.addField("name", { title: "Name", type: "string", maxLength: 60 }, "", "draft", required);
     this.addField("description", { title: "Description", type: "string" }, "");
-    this.addField("lat", { title: "Latitude", type: "number", minimum: -90, maximum: 90 }, "");
-    this.addField("lng", { title: "Longitude", type: "number", minimum: -180, maximum: 180 }, "");
-    this.addAction("submit", "Submit");
+    const lat = { title: "Latitude", type: "number", minimum: -90, maximum: 90 } as const;
+    const lng = { title: "Longitude", type: "number", minimum: -180, maximum: 180 } as const;
+    this.addField("lat", lat, "", "draft", required);
+    this.addField("lng", lng, "", "draft", required);
+    this.addAction("submit", "Submit", true, { submit: true });
     this.addAction("reset", "Reset view");
   }
 }
-
-/** Fields the form cannot be submitted without. */
-export const REQUIRED = new Set(["name", "lat", "lng"]);
 
 export const FormType = defineViewType<Form>({
   type: "Form",
@@ -31,7 +31,7 @@ export const FormType = defineViewType<Form>({
         const f = form.fields[name];
         if (!f) throw new Error(`no field ${name}`);
         return ui.textField(name, `/${name}`, f.label, f.schema, {
-          required: REQUIRED.has(name),
+          required: f.required,
           ...opts,
         });
       };

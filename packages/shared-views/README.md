@@ -55,8 +55,16 @@ const outcome = await client.write("form", "/name", "Zurich");
   object's new version at `/meta/version`.
 - Refusals: `gone` (no such object, or a surface this connection does not show), `not-writable`
   (the path is not a field's own path), `invalid` (the value does not fit the field's schema, or
-  the call is not a `setData` with a path and a value).
-- **Drafts** (the only policy enforced so far): the last writer wins. A draft holds what is being
+  the call is not a `setData` with a path and a value), `stale` (a versioned field changed by
+  someone else since the writer's `base`).
+- **Versioned** fields: the first write against a version wins. The client stub sends the
+  version it shows (at the profile's `versionPath`, `/meta/version`) as `base`; the hub refuses
+  the write `stale` when someone else (another client, or another session of the same client)
+  changed the object after it. The writer's own earlier writes never make it stale. A versioned
+  `setData` without a base is refused `stale`; the app's own writes (`hub.write` without a base)
+  are not checked. The hub remembers the last 1000 changes per object; an older base is refused
+  `stale`, conservatively.
+- **Drafts**: the last writer wins. A draft holds what is being
   typed, so only the kind of value is checked: the schema's type, any text for a scalar field
   (`48.` in a number field), or null. Ranges, lengths and required properties wait for a submit.
 - A2UI 1.0 deletes the key an `updateDataModel` with a null value names, so a field whose value is
@@ -69,11 +77,50 @@ const outcome = await client.write("form", "/name", "Zurich");
 - Within one hub's lifetime, a re-sent call id of a writer session is answered `duplicate` and not
   applied again.
 
+## Actions
+
+```ts
+hub.handle("Form", "submit", ({ hub, object, input, by }) => {
+  hub.remove(object.id);           // a handler may remove its own object: its runner still hears
+  hub.publish(new Result("r"));
+  return undefined;                // or { refusal: "invalid" | "stale", detail }
+});
+await hub.run({ id: "form", action: "submit", by: "app" }); // → Outcome
+```
+
+- `hub.run` refuses `gone` (no such object or action), `disabled`, `stale` (changed by someone
+  else since `base`, checked like a versioned write), `unhandled` (no handler for the object's
+  type), and `invalid`: an action added with `{ submit: true }` runs only when every field's value
+  fits its full schema (required, ranges, lengths, types; a number field takes text that reads as
+  a number), and a handler may refuse.
+- On the wire an action is a standard A2UI `action`. `defineViewType`'s `a2ui.events` maps events
+  to actions (by default an event runs the action of its name). `ui.button` puts
+  `base: {"@path": "/meta/version"}` in its event's context; the other context values are the
+  handler's `input`. The client stub's `run(surfaceId, { name, context })` adds an `actionId`
+  (`<session>-<n>`) in `metadata.extensions.sw_views` and shows the run `running` at
+  `/meta/actions/<event>` until its outcome arrives.
+- The outcome goes to the runner only: at `/meta/actions/<event>` (`{ status, error, actionId }`,
+  shown by `ui.notice`) while the surface is still there, and as the `agentFunctionResponse` to its
+  actionId, so a run that removed its own surface still reports. `client.lastRun(surfaceId, event)`.
+- `ui.textField` turns a field's schema into A2UI `checks` (`required`, `numeric(min, max)`,
+  `length(min, max)`) and a variant (`number`, `longText`): people's renderers show them, agents
+  read them as the field's schema.
+
+## Reading surfaces without a renderer
+
+`resolveSurface(client.surface(id))` resolves a surface's component tree from its components and
+data model alone (no DOM, no web_core): bound props resolved (`paths` keeps where each is bound),
+`formatString` applied, a Button's `action` with its resolved context, and each component's
+`checks` evaluated as web_core evaluates `required`, `numeric` and `length` (`problems` lists the
+failing messages). `evaluateCheck(call, args)` evaluates one check. CLIs and agents read surfaces
+with it.
+
 ## Folders
 
 - `objects`: `ViewObject`, `Field`, `Action`, `defineViewType`.
-- `hub`: `ViewHub`, which publishes and removes objects and checks and applies writes, in one
-  ordered sequence.
+- `hub`: `ViewHub`, which publishes and removes objects, checks and applies writes and runs
+  actions, in one ordered sequence.
 - `wire`: the server stub `serve` and the `ClientStub`, over a MessagePort-like `Port`.
 - `a2ui`: the profile's constants and frames, the `ui.*` component helpers (their ids are always
-  UAX #31 identifiers), and the generic fallback form of an object with no declared view type.
+  UAX #31 identifiers), the generic fallback form of an object with no declared view type, and
+  the DOM-free surface tree resolver with the checks' evaluation.

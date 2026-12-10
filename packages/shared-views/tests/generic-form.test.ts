@@ -1,5 +1,6 @@
 import { isValidUax31Identifier } from "@a2ui/web_core";
 import { describe, expect, it } from "vitest";
+import { genericFormFor } from "../src/a2ui/index.js";
 import { type A2uiComponent, ui, ViewHub, ViewObject } from "../src/index.js";
 import { checkFrames, setup, webCoreRefusals } from "./support.js";
 
@@ -175,5 +176,28 @@ describe("ui helpers", () => {
       }),
     ]);
     expect(refusals.length).toBeGreaterThan(0);
+  });
+});
+
+describe("generic fallback form: required fields", () => {
+  it("a required field's TextField carries a required check", () => {
+    class Named extends ViewObject {
+      constructor(id: string) {
+        super(id);
+        this.addField("name", { title: "Name", type: "string" }, "", "draft", { required: true });
+      }
+    }
+    const hub = new ViewHub();
+    hub.publish(new Named("n"));
+    const form = genericFormFor(hub.get("n") as ViewObject);
+    const field = form
+      .components(hub.get("n") as ViewObject)
+      .find((c) => c.component === "TextField");
+    expect(field?.checks).toEqual([
+      {
+        condition: { "@call": "required", args: { value: { "@path": "/fields/name" } } },
+        message: "Name is required",
+      },
+    ]);
   });
 });
