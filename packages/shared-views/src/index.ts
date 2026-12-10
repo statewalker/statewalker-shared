@@ -4,20 +4,32 @@ export {
   type A2uiForm,
   type Binding,
   bind,
+  type CallAgentFunction,
   type ClientFrame,
   type FunctionCall,
   type Hello,
   PROFILE_KEY,
+  parseCallId,
+  SET_DATA,
   type ServerFrame,
+  type SetDataArgs,
   type SurfaceProfile,
   ui,
   VERSION_PATH,
   VIEWS_CATALOG_ID,
+  type WriteAck,
 } from "./a2ui/index.js";
-export { type HubEvent, ViewHub } from "./hub/index.js";
+export {
+  type FieldWrite,
+  type HubEvent,
+  type Outcome,
+  type Refusal,
+  ViewHub,
+} from "./hub/index.js";
 export {
   Action,
   defineViewType,
+  draftProblem,
   Field,
   type FieldPolicy,
   type FieldSchema,
@@ -34,4 +46,6 @@ export {
   type Port,
   type ServeOptions,
   serve,
+  type WriteOutcome,
+  type WriteRefusal,
 } from "./wire/index.js";

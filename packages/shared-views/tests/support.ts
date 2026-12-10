@@ -69,6 +69,16 @@ export class Network {
     }
     throw new Error("network does not settle");
   }
+
+  /** Delivers what is queued from a link's client to the server, nothing else. */
+  toServer(l: Link): void {
+    while (l.toServer.deliverOne()) {}
+  }
+
+  /** Delivers what is queued from the server to a link's client, nothing else. */
+  toClient(l: Link): void {
+    while (l.toClient.deliverOne()) {}
+  }
 }
 
 export interface Frame {

@@ -2,8 +2,10 @@
 // riding in A2UI's own extension points.
 //
 //   server → client  createSurface · updateComponents · updateDataModel · deleteSurface
-//   client → server  hello (first)
+//                    agentFunctionResponse (to the writer only)
+//   client → server  hello (first) · callAgentFunction setData
 
+import type { Refusal } from "../hub/view-hub.js";
 import type { FieldPolicy, Json } from "../objects/view-object.js";
 
 export const A2UI_VERSION = "1.0" as const;
@@ -13,6 +15,30 @@ export const VIEWS_CATALOG_ID = "https://statewalker.dev/a2ui/views/v1/catalog.j
 export const PROFILE_KEY = "sw_views";
 /** Where a surface's data model holds its object's version. */
 export const VERSION_PATH = "/meta/version";
+/** The catalog function a client writes a field with, through `callAgentFunction`. */
+export const SET_DATA = "setData";
+
+/** `setData`'s args: the whole value of the field at `path`. */
+export interface SetDataArgs {
+  path: string;
+  value: unknown;
+  /** The object version the writer saw, read at the profile's `versionPath` (versioned fields). */
+  base?: number;
+}
+
+/** `agentFunctionResponse.value` of an applied write: its number in the hub's sequence, and
+ * whether it had been applied before (a re-sent call id). A refused write is answered with
+ * `error: { code: <Refusal>, message }` instead. */
+export interface WriteAck {
+  seq: number;
+  duplicate?: boolean;
+}
+
+/** A call id `<session>-<n>`: the writer's session, and its increasing number in it. */
+export function parseCallId(callId: string): { session: string; n: number } | undefined {
+  const m = /^(.+)-(\d+)$/.exec(callId);
+  return m?.[1] && m[2] ? { session: m[1], n: Number(m[2]) } : undefined;
+}
 
 /** A data binding: the value at `path` in the surface's data model. */
 export interface Binding {
@@ -59,7 +85,13 @@ export type ServerFrame =
       version: typeof A2UI_VERSION;
       updateDataModel: { surfaceId: string; path?: string; value?: unknown };
     }
-  | { version: typeof A2UI_VERSION; deleteSurface: { surfaceId: string } };
+  | { version: typeof A2UI_VERSION; deleteSurface: { surfaceId: string } }
+  | {
+      version: typeof A2UI_VERSION;
+      agentFunctionResponse:
+        | { functionCallId: string; value: WriteAck }
+        | { functionCallId: string; error: { code: Refusal; message: string } };
+    };
 
 /** The one frame A2UI 1.0 lacks, a client's first: who connects, which surfaces it still shows,
  * and the catalogs it renders. */
@@ -67,4 +99,14 @@ export interface Hello {
   hello: { clientId: string; knownSurfaces: string[]; supportedCatalogIds: string[] };
 }
 
-export type ClientFrame = Hello;
+/** A client's call of a catalog function (`setData`) on a surface. */
+export interface CallAgentFunction {
+  version: typeof A2UI_VERSION;
+  callAgentFunction: {
+    surfaceId: string;
+    functionCallId: string;
+    callFunction: { "@call": string; args?: Json };
+  };
+}
+
+export type ClientFrame = Hello | CallAgentFunction;

@@ -38,10 +38,42 @@ hub.publish(new Note("note", "Hello"));            // createSurface + updateComp
 hub.remove("note");                                // deleteSurface
 ```
 
+## Writes
+
+A client writes a field's whole value at its data-model path; the hub checks and orders it, and
+answers the writer only:
+
+```ts
+const outcome = await client.write("form", "/name", "Zurich");
+// → { accepted: true, seq }  or  { accepted: false, refusal, detail }
+```
+
+- On the wire a write is `callAgentFunction` of the catalog function `setData` with
+  `{ path, value, base? }`, its call id `<session>-<n>`. The answer is `agentFunctionResponse`:
+  `{ seq, duplicate? }`, or an error whose `code` is the refusal.
+- Every subscriber, the writer included, receives the new value at the field's path and then the
+  object's new version at `/meta/version`.
+- Refusals: `gone` (no such object, or a surface this connection does not show), `not-writable`
+  (the path is not a field's own path), `invalid` (the value does not fit the field's schema, or
+  the call is not a `setData` with a path and a value).
+- **Drafts** (the only policy enforced so far): the last writer wins. A draft holds what is being
+  typed, so only the kind of value is checked: the schema's type, any text for a scalar field
+  (`48.` in a number field), or null. Ranges, lengths and required properties wait for a submit.
+- A2UI 1.0 deletes the key an `updateDataModel` with a null value names, so a field whose value is
+  null reads as absent (undefined) on the client: treat null and absent alike.
+- The client stub shows its own write at once, as a pending layer over the server's value, until
+  the answer arrives. Updates that arrive before the answer are older than the write (one ordered
+  connection), so they stay hidden. A refused write drops its layer and is kept in
+  `client.refusals`, for that client only. `client.hasPending(surfaceId?, path?)`,
+  `client.serverModel(surfaceId)`.
+- Within one hub's lifetime, a re-sent call id of a writer session is answered `duplicate` and not
+  applied again.
+
 ## Folders
 
 - `objects`: `ViewObject`, `Field`, `Action`, `defineViewType`.
-- `hub`: `ViewHub`, which publishes and removes objects in one ordered sequence.
+- `hub`: `ViewHub`, which publishes and removes objects and checks and applies writes, in one
+  ordered sequence.
 - `wire`: the server stub `serve` and the `ClientStub`, over a MessagePort-like `Port`.
 - `a2ui`: the profile's constants and frames, the `ui.*` component helpers (their ids are always
   UAX #31 identifiers), and the generic fallback form of an object with no declared view type.
