@@ -7,7 +7,16 @@ import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { VIEWS_CATALOG_ID } from "@statewalker/shared-views";
 
 /** The basic-catalog components the renderer draws itself. */
-export const BASIC_COMPONENTS = ["Text", "Column", "Row", "Card", "Button", "TextField"] as const;
+export const BASIC_COMPONENTS = [
+  "Text",
+  "Column",
+  "Row",
+  "Card",
+  "Button",
+  "TextField",
+  "ChoicePicker",
+  "CheckBox",
+] as const;
 
 /** The basic-catalog functions surfaces may call (in checks and formatted text). */
 const BASIC_FUNCTIONS = ["required", "numeric", "length", "formatString", "and", "not", "or"];

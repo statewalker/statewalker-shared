@@ -1,6 +1,7 @@
-// The basic components: Card, Column, Row, Text (Markdown-lite, a notice tone), TextField and
-// Button, rendered from A2UI 1.0's basic catalog.
+// The basic components: Card, Column, Row, Text (Markdown-lite, a notice tone), TextField,
+// ChoicePicker, CheckBox and Button, rendered from A2UI 1.0's basic catalog.
 
+import { ResolvedBinding } from "@a2ui/web_core";
 import { type ActionStatus, actionStatusPath, type Json } from "@statewalker/shared-views";
 import { createElement, Fragment, type ReactNode, useContext, useId } from "react";
 import { A2uiNode, childNodes, SurfaceCtx, useClientChanges, useOutcomes } from "./node.js";
@@ -131,11 +132,78 @@ function Button({ props, node, client, surfaceId }: ComponentProps) {
   );
 }
 
+const strings = (v: unknown): string[] =>
+  Array.isArray(v) ? v.map(str) : v === undefined || v === null || v === "" ? [] : [str(v)];
+
+/** A ChoicePicker: radio buttons (`mutuallyExclusive`, the default) or checkboxes
+ * (`multipleSelection`). Its value is a list of strings, as A2UI 1.0 holds a choice; a pick writes
+ * the whole list (a list of one for mutually exclusive options). */
+function ChoicePicker({ props, write, pathOf, client, surfaceId, readOnly }: ComponentProps) {
+  useClientChanges(client, surfaceId);
+  const name = useId();
+  const multiple = props.variant === "multipleSelection";
+  const selected = strings(props.value);
+  const path = pathOf("value");
+  const disabled = readOnly || !path;
+  const options = (props.options as Array<{ label?: unknown; value: string }> | undefined) ?? [];
+  const errors = (props.validationErrors as string[] | undefined) ?? [];
+  const pick = (value: string, on: boolean) => {
+    const rest = selected.filter((v) => v !== value);
+    void write("value", !multiple ? [value] : on ? [...rest, value] : rest);
+  };
+  return (
+    <fieldset
+      className="sw-field sw-choices"
+      role={multiple ? "group" : "radiogroup"}
+      aria-label={str(props.label) || undefined}
+      data-pending={(path && client.hasPending(surfaceId, path)) || undefined}
+    >
+      {props.label ? <legend>{str(props.label)}</legend> : null}
+      {options.map((o) => (
+        <label key={o.value} className="sw-choice">
+          <input
+            type={multiple ? "checkbox" : "radio"}
+            name={name}
+            value={o.value}
+            checked={selected.includes(o.value)}
+            disabled={disabled}
+            onChange={(e) => pick(o.value, e.target.checked)}
+          />
+          {str(o.label instanceof ResolvedBinding ? o.label.value : (o.label ?? o.value))}
+        </label>
+      ))}
+      {selected.length && errors.length ? <span className="sw-error">{errors[0]}</span> : null}
+    </fieldset>
+  );
+}
+
+/** A CheckBox: its value is a boolean. */
+function CheckBox({ props, write, pathOf, client, surfaceId, readOnly }: ComponentProps) {
+  useClientChanges(client, surfaceId);
+  const path = pathOf("value");
+  return (
+    <label
+      className="sw-field sw-checkbox"
+      data-pending={(path && client.hasPending(surfaceId, path)) || undefined}
+    >
+      <input
+        type="checkbox"
+        checked={props.value === true}
+        disabled={readOnly || !path}
+        onChange={(e) => void write("value", e.target.checked)}
+      />
+      {str(props.label)}
+    </label>
+  );
+}
+
 /** The basic components by type. */
 export const basicComponents: ComponentCatalog = {
   Text,
   TextField,
   Button,
+  ChoicePicker,
+  CheckBox,
   Card: ({ props }) => (
     <div className="sw-card">
       <A2uiNode node={props.child} />

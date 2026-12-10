@@ -118,6 +118,9 @@ await hub.run({ id: "form", action: "submit", by: "app" }); // → Outcome
 - `ui.textField` turns a field's schema into A2UI `checks` (`required`, `numeric(min, max)`,
   `length(min, max)`) and a variant (`number`, `longText`): people's renderers show them, agents
   read them as the field's schema.
+- `ui.choicePicker(id, path, label, options, { multiple?, required? })` binds a ChoicePicker to a
+  field holding a list of strings (one, or several with `multiple`); `ui.checkBox(id, path,
+  label)` a CheckBox to a boolean field.
 
 ## Restart and reconnect
 

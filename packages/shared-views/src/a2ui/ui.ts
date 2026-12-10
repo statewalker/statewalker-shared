@@ -67,6 +67,34 @@ export const ui = {
       ...(opts.placeholder ? { placeholder: opts.placeholder } : {}),
       checks: checksFor(path, label, schema, opts.required),
     }),
+  /** A ChoicePicker bound to a field holding a list of strings (A2UI 1.0's value of a choice):
+   * one of the options (a list of one), or several with `multiple`. */
+  choicePicker: (
+    pickerId: string,
+    path: string,
+    label: string,
+    options: Array<{ value: string; label?: string }>,
+    opts: { multiple?: boolean; required?: boolean } = {},
+  ) =>
+    c(pickerId, "ChoicePicker", {
+      label,
+      variant: opts.multiple ? "multipleSelection" : "mutuallyExclusive",
+      options: options.map((o) => ({ label: o.label ?? o.value, value: o.value })),
+      value: bind(path),
+      ...(opts.required
+        ? {
+            checks: [
+              {
+                condition: { "@call": "required", args: { value: bind(path) } },
+                message: `${label} is required`,
+              },
+            ],
+          }
+        : {}),
+    }),
+  /** A CheckBox bound to a boolean field. */
+  checkBox: (boxId: string, path: string, label: string) =>
+    c(boxId, "CheckBox", { label, value: bind(path) }),
   /** A Button and its label (two components); its event carries the object version it was
    * pressed on, as `base`. */
   button: (buttonId: string, label: string, event: string, opts: { primary?: boolean } = {}) => {
