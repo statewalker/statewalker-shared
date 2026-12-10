@@ -46,7 +46,12 @@ export function useSurfaceMirror(
 /** The surfaces a mirror shows, re-rendered when one is created or deleted. */
 function useSurfaceIds(mirror: SurfaceMirror | undefined): string[] {
   const [, setN] = useState(0);
-  useEffect(() => mirror?.onChange(() => setN((x) => x + 1)), [mirror]);
+  useEffect(() => {
+    const off = mirror?.onChange(() => setN((x) => x + 1));
+    // A change between the render and this subscription would be lost: read again once.
+    setN((x) => x + 1);
+    return off;
+  }, [mirror]);
   return mirror?.surfaceIds() ?? [];
 }
 
