@@ -1,5 +1,5 @@
 import { continuousProblem, draftProblem, submitProblem } from "../objects/schema.js";
-import type { Field, Json, ViewObject } from "../objects/view-object.js";
+import { type Field, type Json, ViewObject } from "../objects/view-object.js";
 import type { ViewTypes } from "../objects/view-type.js";
 
 /** A change of the hub, numbered by its one sequence. */
@@ -95,8 +95,38 @@ export interface ActionRefusal {
   detail?: string;
 }
 
-/** How many changes per object the stale check remembers; an older base is refused `stale`. */
-const KEEP_CHANGES = 1000;
+/** The change log keeps at most this many entries ... */
+const CHANGE_LOG_MAX_ENTRIES = 1000;
+/** ... and none older than this (15 minutes, by `Date.now`), whichever is reached first. */
+const CHANGE_LOG_MAX_AGE_MS = 15 * 60 * 1000;
+
+/** The format of `ViewHub.serialize`'s snapshot. */
+const HUB_SNAPSHOT_FORMAT = "statewalker.shared-views.hub";
+/** The snapshot format version this hub writes and reads. */
+const HUB_SNAPSHOT_VERSION = 1;
+
+/** One change in the hub's change log: an object published, or a field written. */
+interface LogEntry {
+  seq: number;
+  /** When it was applied (`Date.now`). */
+  time: number;
+  /** The object's id. */
+  id: string;
+  kind: "published" | "field";
+  /** Whose change it is for the stale check (`by`, `by#session`, or the write's cause). */
+  owner: string;
+  /** The writer session (`by#session`) and its write id, for duplicate re-sends. */
+  writer?: string;
+  writeId?: number;
+}
+
+interface Snapshot {
+  format: string;
+  formatVersion: number;
+  seq: number;
+  objects: Json[];
+  log: { floor: number; entries: LogEntry[] };
+}
 
 /**
  * Who sees and writes what, asked per subscriber (its `hello.clientId`) and per writer (a write's
@@ -128,12 +158,14 @@ export class ViewHub {
   private readonly objects = new Map<string, ViewObject>();
   private readonly listeners = new Set<(event: HubEvent) => void>();
   private readonly queue: HubEvent[] = [];
-  /** Per writer session (`by#session`): the number and seq of its last applied write. */
-  private readonly writers = new Map<string, { writeId: number; seq: number }>();
-  /** Per object: who made its remembered changes (for the stale check), oldest first. */
-  private readonly changes = new Map<string, { seq: number; writer: string }[]>();
-  /** Per object: changes up to this seq are forgotten. */
-  private readonly forgotten = new Map<string, number>();
+  /** The change log, oldest first: every change after `floor`, bounded by
+   * `CHANGE_LOG_MAX_ENTRIES` and `CHANGE_LOG_MAX_AGE_MS`. It serves the stale check and duplicate
+   * re-sends, and is kept in the snapshot. */
+  private log: LogEntry[] = [];
+  /** Changes up to this seq are evicted from the log (unknown to the stale check). */
+  private floor = 0;
+  /** Per writer session (`by#session`): its last applied write still in the log. */
+  private readonly writers = new Map<string, LogEntry>();
   private readonly handlers = new Map<string, ActionHandler>();
   /** Per object: the end of its runs so far (they run one at a time). */
   private readonly runs = new Map<string, Promise<void>>();
@@ -185,7 +217,7 @@ export class ViewHub {
     const seq = ++this.seq;
     object.version = seq;
     this.objects.set(object.id, object);
-    this.forgotten.set(object.id, seq);
+    this.append({ seq, time: Date.now(), id: object.id, kind: "published", owner: "" });
     this.emit({ seq, kind: "published", id: object.id });
     return object;
   }
@@ -193,8 +225,6 @@ export class ViewHub {
   /** Removes the object with this id; false if none is published. */
   remove(id: string): boolean {
     if (!this.objects.delete(id)) return false;
-    this.changes.delete(id);
-    this.forgotten.delete(id);
     this.emit({ seq: ++this.seq, kind: "removed", id });
     return true;
   }
@@ -214,8 +244,9 @@ export class ViewHub {
       return { accepted: false, refusal: "not-writable", detail: w.field };
     }
     const writer = w.session !== undefined ? `${w.by}#${w.session}` : undefined;
+    this.evict();
     const last = writer !== undefined ? this.writers.get(writer) : undefined;
-    if (last && w.writeId !== undefined && w.writeId <= last.writeId) {
+    if (last?.writeId !== undefined && w.writeId !== undefined && w.writeId <= last.writeId) {
       return { accepted: true, seq: last.seq, duplicate: true };
     }
     if (field.policy === "versioned" && w.base === undefined && w.requireBase) {
@@ -234,10 +265,14 @@ export class ViewHub {
     object.version = seq;
     const cause =
       w.cause && (w.cause.session !== undefined ? `${w.cause.by}#${w.cause.session}` : w.cause.by);
-    this.remember(object.id, seq, cause ?? writer ?? w.by);
-    if (writer !== undefined && w.writeId !== undefined) {
-      this.writers.set(writer, { writeId: w.writeId, seq });
-    }
+    this.append({
+      seq,
+      time: Date.now(),
+      id: object.id,
+      kind: "field",
+      owner: cause ?? writer ?? w.by,
+      ...(writer !== undefined && w.writeId !== undefined ? { writer, writeId: w.writeId } : {}),
+    });
     try {
       const { id, field: name, by, session } = w;
       const value = field.value;
@@ -319,27 +354,83 @@ export class ViewHub {
     return { accepted: true, seq: this.seq };
   }
 
-  /** Who else (a client id, `?` when forgotten) changed `object` after the version `base`, its
+  /** Who else (a client id, `?` when unknown) changed `object` after the version `base`, its
    * writer's own changes aside ("stale": changed by someone else since the writer looked). */
   private changedByOthers(object: ViewObject, base: number, writer: string): string | undefined {
     if (object.version <= base) return undefined;
-    // Before what the log knows (the publish, or evicted changes): refused, conservatively.
-    if (base < (this.forgotten.get(object.id) ?? object.version)) return "?";
-    const other = this.changes.get(object.id)?.find((c) => c.seq > base && c.writer !== writer);
-    return other?.writer.split("#")[0];
+    this.evict();
+    // Changes the log no longer holds: refused, conservatively.
+    if (base < this.floor) return "?";
+    for (const entry of this.log) {
+      if (entry.seq <= base || entry.id !== object.id) continue;
+      // A base older than the object's publication.
+      if (entry.kind === "published") return "?";
+      if (entry.owner !== writer) return entry.owner.split("#")[0];
+    }
+    return undefined;
   }
 
-  private remember(id: string, seq: number, writer: string): void {
-    let list = this.changes.get(id);
-    if (!list) {
-      list = [];
-      this.changes.set(id, list);
+  /** Adds a change to the log, then evicts what is beyond its bounds. */
+  private append(entry: LogEntry): void {
+    this.log.push(entry);
+    if (entry.writer !== undefined) this.writers.set(entry.writer, entry);
+    this.evict();
+  }
+
+  /** Drops the entries beyond `CHANGE_LOG_MAX_ENTRIES` or older than `CHANGE_LOG_MAX_AGE_MS`: an
+   * evicted write no longer deduplicates, and a base before it is refused `stale`. */
+  private evict(): void {
+    const oldest = Date.now() - CHANGE_LOG_MAX_AGE_MS;
+    let n = 0;
+    while (
+      n < this.log.length &&
+      (this.log.length - n > CHANGE_LOG_MAX_ENTRIES || (this.log[n]?.time ?? 0) < oldest)
+    ) {
+      n++;
     }
-    list.push({ seq, writer });
-    if (list.length > KEEP_CHANGES) {
-      const dropped = list.splice(0, list.length - KEEP_CHANGES);
-      this.forgotten.set(id, dropped[dropped.length - 1]?.seq ?? seq);
+    if (n === 0) return;
+    for (const entry of this.log.splice(0, n)) {
+      this.floor = entry.seq;
+      if (entry.writer !== undefined && this.writers.get(entry.writer) === entry) {
+        this.writers.delete(entry.writer);
+      }
     }
+  }
+
+  /** The whole hub as one JSON string: its sequence, every object (its fields' values, drafts
+   * included, its actions, data and version) and its change log, under a format version. Action
+   * handlers and the access policy are code: the app binds them again after a restore. */
+  serialize(): string {
+    this.evict();
+    const snapshot: Snapshot = {
+      format: HUB_SNAPSHOT_FORMAT,
+      formatVersion: HUB_SNAPSHOT_VERSION,
+      seq: this.seq,
+      objects: this.list().map((o) => o.toJSON()),
+      log: { floor: this.floor, entries: this.log },
+    };
+    return JSON.stringify(snapshot);
+  }
+
+  /** A hub rebuilt from `serialize`'s text: each object created by its view type's `create` (a
+   * plain `ViewObject` for a type not in `types`, served with the generic form) and assigned its
+   * snapshot (`fromJSON`), with the sequence and the change log as they were. A snapshot of
+   * another format or format version throws, and nothing is built. */
+  static restore(text: string, types: ViewTypes = {}, options: ViewHubOptions = {}): ViewHub {
+    const snapshot = parseSnapshot(text);
+    const hub = new ViewHub(types, options);
+    for (const json of snapshot.objects) {
+      const id = json.id as string;
+      const object = types[json.type as string]?.create(id) ?? new ViewObject(id);
+      object.fromJSON(json);
+      object.id = id;
+      if (hub.objects.has(id)) throw new Error(`hub snapshot: object ${id} appears twice`);
+      hub.objects.set(id, object);
+    }
+    hub.seq = snapshot.seq;
+    hub.floor = snapshot.log.floor;
+    for (const entry of snapshot.log.entries) hub.append({ ...entry });
+    return hub;
   }
 
   /** What is wrong with `value` for `field`, by its policy: a continuous value is checked whole
@@ -373,4 +464,31 @@ export class ViewHub {
     if (errors.length === 1) throw errors[0];
     if (errors.length > 1) throw new AggregateError(errors, `${errors.length} listeners threw`);
   }
+}
+
+/** The snapshot in `text`, its format and shape checked; throws a clear error otherwise. */
+function parseSnapshot(text: string): Snapshot {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new Error(`hub snapshot: not JSON (${(error as Error).message})`);
+  }
+  const s = (parsed ?? {}) as Partial<Snapshot>;
+  if (s.format !== HUB_SNAPSHOT_FORMAT) {
+    throw new Error(`hub snapshot: unknown format ${JSON.stringify(s.format)}`);
+  }
+  if (s.formatVersion !== HUB_SNAPSHOT_VERSION) {
+    throw new Error(
+      `hub snapshot: unknown format version ${JSON.stringify(s.formatVersion)} (this hub reads version ${HUB_SNAPSHOT_VERSION})`,
+    );
+  }
+  const ok =
+    typeof s.seq === "number" &&
+    Array.isArray(s.objects) &&
+    s.objects.every((o) => o && typeof o === "object" && typeof o.id === "string") &&
+    typeof s.log?.floor === "number" &&
+    Array.isArray(s.log.entries);
+  if (!ok) throw new Error("hub snapshot: malformed (seq, objects or log missing)");
+  return s as Snapshot;
 }

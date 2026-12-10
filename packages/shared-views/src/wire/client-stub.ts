@@ -147,7 +147,10 @@ export class ClientStub {
     this.session = options.session ?? Math.random().toString(36).slice(2, 10);
   }
 
-  /** Connects over `port` (leaving any earlier one) and says `hello`. */
+  /** Connects over `port` (leaving any earlier one) and says `hello` with the surfaces it has,
+   * which it keeps: the server resumes them (or deletes the ones that are gone or hidden). Then
+   * re-sends its writes still waiting for their answer, with their original call ids, so a write
+   * the server already applied is answered `duplicate`, not applied again. */
   connect(port: Port): this {
     this.close();
     this.port = port;
@@ -159,6 +162,7 @@ export class ClientStub {
         supportedCatalogIds: [...this.supportedCatalogIds],
       },
     });
+    for (const p of [...this.pending]) if (p.callId !== undefined) this.sendCall(p);
     return this;
   }
 
@@ -301,6 +305,12 @@ export class ClientStub {
 
   private sendWrite(p: Pending): void {
     p.callId = `${this.session}-${this.nextWrite++}`;
+    this.sendCall(p);
+  }
+
+  /** Sends a numbered write as `setData` under its call id. */
+  private sendCall(p: Pending): void {
+    if (p.callId === undefined) return;
     this.send({
       version: A2UI_VERSION,
       callAgentFunction: {
