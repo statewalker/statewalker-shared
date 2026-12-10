@@ -1,4 +1,4 @@
-import { draftProblem } from "../objects/schema.js";
+import { continuousProblem, draftProblem } from "../objects/schema.js";
 import type { Field, ViewObject } from "../objects/view-object.js";
 import type { ViewTypes } from "../objects/view-type.js";
 
@@ -90,7 +90,8 @@ export class ViewHub {
   }
 
   /** Checks a write and applies it, ordered after every earlier change: the field takes the
-   * value, the object the write's number as its version. Drafts: the last writer wins. Then the
+   * value, the object the write's number as its version. Drafts and continuous fields: the last
+   * writer wins (a continuous value whole, never merged). Then the
    * field and the object are notified (`onUpdate`), after the hub's own listeners. */
   write(w: FieldWrite): Outcome {
     const object = this.objects.get(w.id);
@@ -120,8 +121,10 @@ export class ViewHub {
     return { accepted: true, seq };
   }
 
-  /** What is wrong with `value` for `field`: every policy takes a draft's check for now. */
+  /** What is wrong with `value` for `field`, by its policy: a continuous value is checked whole
+   * against the schema; the others take a draft's check for now. */
   private check(field: Field, value: unknown): string | undefined {
+    if (field.policy === "continuous") return continuousProblem(field.schema, value);
     return draftProblem(field.schema, value);
   }
 
