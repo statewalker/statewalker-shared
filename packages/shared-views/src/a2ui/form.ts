@@ -46,15 +46,50 @@ export function pathOf(form: A2uiForm, field: string): string | undefined {
   return Object.entries(form.fields).find(([, name]) => name === field)?.[0];
 }
 
-/** `createSurface.metadata`: the profile with each writable path's policy. */
-export function surfaceMetadata<T extends ViewObject>(form: A2uiForm<T>, object: T) {
+/** `createSurface.metadata`: the profile with each writable path's policy (`writable`: whether
+ * the subscriber may write a field; a field it may not is left out). */
+export function surfaceMetadata<T extends ViewObject>(
+  form: A2uiForm<T>,
+  object: T,
+  writable: (field: string) => boolean = () => true,
+) {
   const policies: SurfaceProfile["policies"] = {};
   for (const [path, name] of Object.entries(form.fields)) {
     const field = object.fields[name];
-    if (field) policies[path] = field.policy;
+    if (field && writable(name)) policies[path] = field.policy;
   }
   const profile: SurfaceProfile = { policies, versionPath: VERSION_PATH };
   return { extensions: { [PROFILE_KEY]: profile } };
+}
+
+/**
+ * `components` with every component bound to one of `paths` (one of its own properties is the
+ * binding `{ "@path": <path> }`) marked read-only: `metadata.extensions.sw_views.readOnly: true`.
+ * A2UI 1.0's basic catalog has no read-only or disabled flag (its components are strict), so the
+ * mark rides in the extension point every component has; renderers show such a component
+ * disabled. The components are copied, never changed.
+ */
+export function markReadOnly(components: A2uiComponent[], paths: ReadonlySet<string>) {
+  if (!paths.size) return components;
+  const normal = (path: string) => `/${pathParts(path).map(escapeKey).join("/")}`;
+  const bound = (value: unknown) =>
+    !!value &&
+    typeof value === "object" &&
+    typeof (value as { "@path"?: unknown })["@path"] === "string" &&
+    paths.has(normal((value as { "@path": string })["@path"]));
+  return components.map((component) => {
+    if (!Object.values(component).some(bound)) return component;
+    const metadata = (component.metadata ?? {}) as { extensions?: Record<string, unknown> };
+    const extensions = metadata.extensions ?? {};
+    const own = (extensions[PROFILE_KEY] ?? {}) as Record<string, unknown>;
+    return {
+      ...component,
+      metadata: {
+        ...metadata,
+        extensions: { ...extensions, [PROFILE_KEY]: { ...own, readOnly: true } },
+      },
+    };
+  });
 }
 
 /** The generic form of an object whose type declares none: its title, its data as captions, a

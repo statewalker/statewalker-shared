@@ -38,6 +38,26 @@ export interface FieldWrite {
 }
 
 /**
+ * Who sees and writes what, asked per subscriber (its `hello.clientId`) and per writer (a write's
+ * `by`). A missing check allows: without a policy every subscriber sees every object and may
+ * write every field. The policy is asked again on each change of an object, so it may depend on
+ * the object's state.
+ */
+export interface AccessPolicy {
+  /** Whether `clientId` sees `object`: a hidden object is never sent to it, and its writes to it
+   * are refused `gone`, as for an object that does not exist. */
+  canSee?(clientId: string, object: ViewObject): boolean;
+  /** Whether `clientId` may write `field` of `object` (one it sees): a forbidden write is refused
+   * `not-writable`, and the field is rendered read-only in that subscriber's surface. */
+  canWrite?(clientId: string, object: ViewObject, field: string): boolean;
+}
+
+export interface ViewHubOptions {
+  /** Who sees and writes what (default: everyone everything). */
+  access?: AccessPolicy;
+}
+
+/**
  * The authority over a set of published view objects: it publishes and removes them, numbers every
  * change with one sequence, and delivers the changes to its subscribers in that order.
  */
@@ -51,8 +71,16 @@ export class ViewHub {
   private readonly writers = new Map<string, { writeId: number; seq: number }>();
   private draining = false;
 
+  /** Who sees and writes what (empty: everyone everything). */
+  readonly access: AccessPolicy;
+
   /** `types`: the view types of the objects this hub serves, by name. */
-  constructor(readonly types: ViewTypes = {}) {}
+  constructor(
+    readonly types: ViewTypes = {},
+    options: ViewHubOptions = {},
+  ) {
+    this.access = options.access ?? {};
+  }
 
   get(id: string): ViewObject | undefined {
     return this.objects.get(id);
@@ -61,6 +89,17 @@ export class ViewHub {
   /** The published objects, in the order they were published. */
   list(): ViewObject[] {
     return [...this.objects.values()];
+  }
+
+  /** Whether `clientId` sees `object` (the access policy's `canSee`; true without one). */
+  canSee(clientId: string, object: ViewObject): boolean {
+    return this.access.canSee?.(clientId, object) ?? true;
+  }
+
+  /** Whether `clientId` may write `field` of `object` (the access policy's `canWrite`; true
+   * without one). It does not ask `canSee`. */
+  canWrite(clientId: string, object: ViewObject, field: string): boolean {
+    return this.access.canWrite?.(clientId, object, field) ?? true;
   }
 
   /** Receives every change from now on, in sequence order; returns the unsubscriber. */
@@ -89,14 +128,19 @@ export class ViewHub {
     return true;
   }
 
-  /** Checks a write and applies it, ordered after every earlier change: the field takes the
+  /** Checks a write and applies it, ordered after every earlier change (its writer `by` must see
+   * the object and may write the field, by the access policy): the field takes the
    * value, the object the write's number as its version. Drafts: the last writer wins. Then the
    * field and the object are notified (`onUpdate`), after the hub's own listeners. */
   write(w: FieldWrite): Outcome {
     const object = this.objects.get(w.id);
-    if (!object) return { accepted: false, refusal: "gone" };
+    // A hidden object is answered as a missing one, before anything about it is looked at.
+    if (!object || !this.canSee(w.by, object)) return { accepted: false, refusal: "gone" };
     const field = Object.hasOwn(object.fields, w.field) ? object.fields[w.field] : undefined;
     if (!field) return { accepted: false, refusal: "not-writable", detail: `no field ${w.field}` };
+    if (!this.canWrite(w.by, object, w.field)) {
+      return { accepted: false, refusal: "not-writable", detail: w.field };
+    }
     const writer = w.session !== undefined ? `${w.by}#${w.session}` : undefined;
     const last = writer !== undefined ? this.writers.get(writer) : undefined;
     if (last && w.writeId !== undefined && w.writeId <= last.writeId) {

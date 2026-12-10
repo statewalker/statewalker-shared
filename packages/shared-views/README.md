@@ -69,6 +69,34 @@ const outcome = await client.write("form", "/name", "Zurich");
 - Within one hub's lifetime, a re-sent call id of a writer session is answered `duplicate` and not
   applied again.
 
+## Access
+
+The hub takes an access policy, asked per subscriber (its `hello.clientId`) and per writer (a
+write's `by`, the app's own writes included):
+
+```ts
+const hub = new ViewHub(types, {
+  access: {
+    canSee: (clientId, object) => object.id !== "ops-note" || clientId.startsWith("ops"),
+    canWrite: (clientId, object, field) => !(clientId.startsWith("agent") && field === "view"),
+  },
+});
+```
+
+- **Default: without a policy (or without one of its checks) every subscriber sees every object
+  and may write every field.**
+- A hidden object is never sent to that subscriber. A write to it is refused `gone`, the same
+  answer as for an object that does not exist (also from `hub.write`).
+- A write `canWrite` forbids is refused `not-writable` (also from `hub.write`).
+- A field the subscriber may not write is left out of its surface's `sw_views` policies, and each
+  component bound to the field's path is marked read-only, so people and agents do not try:
+  `metadata.extensions.sw_views.readOnly: true`. A2UI 1.0's basic catalog has no read-only or
+  disabled flag (its components are strict), so the mark rides in the extension point every
+  component has; renderers show such a component disabled.
+- The policy is asked again on each change of an object: an object a change hides is deleted from
+  that connection (`deleteSurface`), and one a change shows is opened. What may be written is
+  decided when a surface opens; a write is always checked when it arrives.
+
 ## Folders
 
 - `objects`: `ViewObject`, `Field`, `Action`, `defineViewType`.
