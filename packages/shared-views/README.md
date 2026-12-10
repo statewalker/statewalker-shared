@@ -56,9 +56,12 @@ const outcome = await client.write("form", "/name", "Zurich");
 - Refusals: `gone` (no such object, or a surface this connection does not show), `not-writable`
   (the path is not a field's own path), `invalid` (the value does not fit the field's schema, or
   the call is not a `setData` with a path and a value).
-- **Drafts** (the only policy enforced so far): the last writer wins. A draft holds what is being
+- **Drafts**: the last writer wins. A draft holds what is being
   typed, so only the kind of value is checked: the schema's type, any text for a scalar field
   (`48.` in a number field), or null. Ranges, lengths and required properties wait for a submit.
+- **Continuous** fields (a map's center and zoom): one value written whole, so it never tears;
+  the last writer wins. The hub checks the whole value against the schema (type, required
+  properties, ranges); null only where the schema is nullable.
 - A2UI 1.0 deletes the key an `updateDataModel` with a null value names, so a field whose value is
   null reads as absent (undefined) on the client: treat null and absent alike.
 - The client stub shows its own write at once, as a pending layer over the server's value, until
@@ -66,8 +69,38 @@ const outcome = await client.write("form", "/name", "Zurich");
   connection), so they stay hidden. A refused write drops its layer and is kept in
   `client.refusals`, for that client only. `client.hasPending(surfaceId?, path?)`,
   `client.serverModel(surfaceId)`.
+- On a continuous path the client stub keeps one write in flight: a newer write waits behind it
+  and goes out when its answer arrives, and a write that replaces the waiting one resolves it at
+  once as `{ accepted: true, seq: 0, coalesced: true }` (never sent).
 - Within one hub's lifetime, a re-sent call id of a writer session is answered `duplicate` and not
   applied again.
+
+## Continuous binding
+
+`bindSurfaceValue` binds any widget (no DOM needed) to a continuous field of a surface:
+
+```ts
+const { binding, dispose } = bindSurfaceValue<MapViewState>(client, "map", "/view", {
+  apply: (v) => widget.setView(v),   // shows a value; the widget's events during it are ignored
+  equals: (a, b) => sameView(a, b),  // default: equal JSON
+  throttleMs: 50,                    // the default
+});
+widget.on("movestart", () => binding.begin());
+widget.on("move", () => binding.move(widget.getView()));
+widget.on("moveend", () => binding.end(widget.getView()));
+```
+
+- It is fed the value as shown (the server's, with this client's pending writes over it), so the
+  client's own writes never come back as a remote change, and applying a value never writes it.
+- During a gesture, remote values are deferred. If the gesture wrote, its final value wins: the
+  deferred value is dropped, and the final value is written again when it equals the gesture's
+  last write but a different remote value arrived after it (so it is later in the hub's order).
+  If the gesture wrote nothing, the deferred value is applied.
+- Moves are written at most once per `throttleMs` (the trailing one included); `end` writes the
+  final value at once. Timing uses `Date.now` and `setTimeout` (fake timers in tests).
+- `binding.setFollow(false)` unlinks the widget (a local view, never published);
+  `setFollow(true)` jumps back to the shared value. `binding.quiet(fn)` runs other programmatic
+  changes of the widget without writing.
 
 ## Access
 
@@ -105,3 +138,5 @@ const hub = new ViewHub(types, {
 - `wire`: the server stub `serve` and the `ClientStub`, over a MessagePort-like `Port`.
 - `a2ui`: the profile's constants and frames, the `ui.*` component helpers (their ids are always
   UAX #31 identifiers), and the generic fallback form of an object with no declared view type.
+- `bindings`: `ContinuousBinding` and `bindSurfaceValue`, the DOM-free binding of a widget to a
+  continuous field.

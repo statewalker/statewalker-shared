@@ -20,6 +20,13 @@ export {
   type WriteAck,
 } from "./a2ui/index.js";
 export {
+  bindSurfaceValue,
+  ContinuousBinding,
+  type ContinuousOptions,
+  type SurfaceBinding,
+  type SurfaceBindingOptions,
+} from "./bindings/index.js";
+export {
   type AccessPolicy,
   type FieldWrite,
   type HubEvent,
@@ -30,6 +37,7 @@ export {
 } from "./hub/index.js";
 export {
   Action,
+  continuousProblem,
   defineViewType,
   draftProblem,
   Field,
