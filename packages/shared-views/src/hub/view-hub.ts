@@ -56,17 +56,28 @@ export class ViewHub {
     return true;
   }
 
-  /** Delivers events in sequence order, also when a listener changes the hub while handling one. */
+  /** Delivers events in sequence order, also when a listener changes the hub while handling one.
+   * A throwing listener stops no other: once the queue is empty, its error is rethrown (an
+   * `AggregateError` when several threw). */
   private emit(event: HubEvent): void {
     this.queue.push(event);
     if (this.draining) return;
     this.draining = true;
+    const errors: unknown[] = [];
     try {
       for (let next = this.queue.shift(); next; next = this.queue.shift()) {
-        for (const listener of [...this.listeners]) listener(next);
+        for (const listener of [...this.listeners]) {
+          try {
+            listener(next);
+          } catch (error) {
+            errors.push(error);
+          }
+        }
       }
     } finally {
       this.draining = false;
     }
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, `${errors.length} listeners threw`);
   }
 }

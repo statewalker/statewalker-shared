@@ -66,6 +66,63 @@ describe("generic fallback form", () => {
   });
 });
 
+/** Resolves a JSON Pointer (RFC 6901), independently of the package's own paths. */
+const resolve = (model: unknown, pointer: string) =>
+  pointer
+    .split("/")
+    .slice(1)
+    .map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"))
+    .reduce<unknown>((cur, key) => (cur as Record<string, unknown> | undefined)?.[key], model);
+
+class Awkward extends ViewObject {
+  constructor(id: string) {
+    super(id);
+    this.data = { "a/b": 1, "x~y": 2 };
+    this.addField("p/q", { type: "string" }, "slash");
+    this.addField("t~u", { type: "string" }, "tilde");
+  }
+  static withField(name: string) {
+    return new (class extends ViewObject {
+      constructor() {
+        super("bad");
+        this.addField(name, {});
+      }
+    })();
+  }
+}
+
+describe("generic form paths", () => {
+  it("escape keys with / and ~ (JSON Pointer), so every binding finds its value", async () => {
+    const hub = new ViewHub();
+    hub.publish(new Awkward("awkward"));
+    const { net, connect, frames } = setup(hub);
+    const a = connect("a").client;
+    await net.flush();
+    const model = a.model("awkward");
+    expect(model).toEqual({
+      data: { "a/b": 1, "x~y": 2 },
+      fields: { "p/q": "slash", "t~u": "tilde" },
+      meta: { version: 1 },
+    });
+    expect(Object.keys(a.surface("awkward")?.profile?.policies ?? {})).toEqual([
+      "/fields/p~1q",
+      "/fields/t~0u",
+    ]);
+    const bound = (a.surface("awkward")?.components ?? []).flatMap((c) => {
+      const b = (c.text ?? c.value) as { "@path"?: string } | undefined;
+      return b?.["@path"] ? [b["@path"]] : [];
+    });
+    expect(bound).toEqual(["/data/a~1b", "/data/x~0y", "/fields/p~1q", "/fields/t~0u"]);
+    expect(bound.map((p) => resolve(model, p))).toEqual([1, 2, "slash", "tilde"]);
+    checkFrames(frames);
+    expect(webCoreRefusals(frames)).toEqual([]);
+  });
+
+  it("a field needs a name", () => {
+    expect(() => Awkward.withField("")).toThrow(/field name/);
+  });
+});
+
 describe("ui helpers", () => {
   const raw = ["submit-label", "1st", "", "a b", "x.y/z", "naïve", "😀"];
 

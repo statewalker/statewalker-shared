@@ -56,6 +56,7 @@ export class ViewObject extends BaseClass {
     value: unknown = null,
     policy: FieldPolicy = "draft",
   ): Field {
+    if (!name) throw new Error("a field name must not be empty");
     const field = new Field();
     Object.assign(field, { name, label: schema.title ?? name, schema, value, policy });
     this.fields[name] = field;

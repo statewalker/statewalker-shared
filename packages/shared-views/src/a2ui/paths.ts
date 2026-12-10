@@ -1,8 +1,17 @@
-// Data-model paths: "/a/b"; "/" or "" is the whole model.
+// Data-model paths are JSON Pointers ("/a/b", a key's "~" written "~0" and its "/" "~1"); "/" or
+// "" is the whole model.
 
 import type { Json } from "../objects/view-object.js";
 
-export const pathParts = (path: string): string[] => path.split("/").filter(Boolean);
+/** A key as one JSON Pointer segment. */
+export const escapeKey = (key: string): string => key.replace(/~/g, "~0").replace(/\//g, "~1");
+
+/** The keys a path names. */
+export const pathParts = (path: string): string[] =>
+  path
+    .split("/")
+    .filter(Boolean)
+    .map((p) => p.replace(/~1/g, "/").replace(/~0/g, "~"));
 
 export function getPath(model: unknown, path: string): unknown {
   let cur = model;

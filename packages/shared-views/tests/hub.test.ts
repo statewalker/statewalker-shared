@@ -40,6 +40,20 @@ describe("ViewHub", () => {
     expect(second).toEqual([1, 2]);
   });
 
+  it("runs every listener when one throws, then rethrows", () => {
+    const hub = new ViewHub();
+    const seen: number[] = [];
+    hub.subscribe(() => {
+      throw new Error("boom");
+    });
+    hub.subscribe((e) => seen.push(e.seq));
+    expect(() => hub.publish(new ViewObject("a"))).toThrow("boom");
+    expect(seen).toEqual([1]);
+    expect(hub.get("a")).toBeDefined();
+    expect(() => hub.remove("a")).toThrow("boom");
+    expect(seen).toEqual([1, 2]);
+  });
+
   it("stops delivering to an unsubscribed listener", () => {
     const hub = new ViewHub();
     const seen: number[] = [];

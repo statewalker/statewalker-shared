@@ -2,7 +2,7 @@
 // fallback form of an object with no declared type.
 
 import type { Json, ViewObject } from "../objects/view-object.js";
-import { setPath } from "./paths.js";
+import { escapeKey, setPath } from "./paths.js";
 import {
   type A2uiComponent,
   bind,
@@ -47,12 +47,12 @@ export function surfaceMetadata<T extends ViewObject>(form: A2uiForm<T>, object:
 }
 
 /** The generic form of an object whose type declares none: its title, its data as captions, a
- * TextField per field at `/fields/<name>`, a Button per action. Usable, but poor for people and
- * agents alike: every view type should declare its own. */
+ * TextField per field at `/fields/<name>` (escaped as a JSON Pointer segment), a Button per
+ * action. Usable, but poor for people and agents alike: every view type should declare its own. */
 export function genericFormFor(object: ViewObject): A2uiForm {
   const fieldNames = Object.keys(object.fields);
   return {
-    fields: Object.fromEntries(fieldNames.map((name) => [`/fields/${name}`, name])),
+    fields: Object.fromEntries(fieldNames.map((name) => [`/fields/${escapeKey(name)}`, name])),
     data: (o) => ({ data: o.data }),
     components(o) {
       const ids = uniqueIds();
@@ -63,14 +63,15 @@ export function genericFormFor(object: ViewObject): A2uiForm {
         out.push(ui.text("title", `## ${o.title}`));
       }
       for (const key of Object.keys(o.data)) {
+        if (!key) continue; // no path names an empty key apart from its parent
         const id = ids(`data_${key}`);
         children.push(id);
-        out.push(ui.text(id, bind(`/data/${key}`), { variant: "caption" }));
+        out.push(ui.text(id, bind(`/data/${escapeKey(key)}`), { variant: "caption" }));
       }
       for (const [name, field] of Object.entries(o.fields)) {
         const id = ids(`field_${name}`);
         children.push(id);
-        out.push(ui.textField(id, `/fields/${name}`, field.label, field.schema));
+        out.push(ui.textField(id, `/fields/${escapeKey(name)}`, field.label, field.schema));
       }
       const buttons: string[] = [];
       for (const action of Object.values(o.actions)) {
