@@ -184,7 +184,8 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
   /** An action: the hub runs the action its event maps to. The outcome goes to this connection
    * only: at `/meta/actions/<event>` while the surface is still shown, and as the
    * `agentFunctionResponse` to its actionId (when it has one), so a run whose handler removed
-   * its own surface still reports. A run without a `base` is refused `stale`. */
+   * its own surface still reports. A run without a `base` is not checked for staleness, except a
+   * submit's, which is refused `stale`. */
   const act = async ({ action: a }: ActionFrame) => {
     const extensions = (a.metadata?.extensions ?? {}) as Json;
     const actionId = (extensions[PROFILE_KEY] as Partial<ActionProfile> | undefined)?.actionId;
@@ -194,7 +195,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
       object && shown.has(a.surfaceId) ? actionFor(formOf(object), object, a.name) : undefined;
     let outcome: Outcome;
     if (!name) outcome = { accepted: false, refusal: "gone", detail: `no action ${a.name}` };
-    else if (typeof base !== "number") {
+    else if (typeof base !== "number" && object?.actions[name]?.submit) {
       outcome = { accepted: false, refusal: "stale", detail: "no base version" };
     } else {
       const runId = typeof actionId === "string" ? parseCallId(actionId) : undefined;
@@ -203,7 +204,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
           id: a.surfaceId,
           action: name,
           by: clientId,
-          base,
+          ...(typeof base === "number" ? { base } : {}),
           input,
           ...(runId ? { session: runId.session } : {}),
         });

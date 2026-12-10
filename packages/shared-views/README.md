@@ -62,7 +62,9 @@ const outcome = await client.write("form", "/name", "Zurich");
   the write `stale` when someone else (another client, or another session of the same client)
   changed the object after it. The writer's own earlier writes never make it stale. A versioned
   `setData` without a base is refused `stale`; the app's own writes (`hub.write` without a base)
-  are not checked. The hub remembers the last 1000 changes per object; an older base is refused
+  are not checked. An app write derived from a subscriber's write names it as its `cause`
+  (`{ by, session }`, both on the field `HubEvent`), and counts as that writer's own change. The
+  hub remembers the last 1000 changes per object; an older base is refused
   `stale`, conservatively.
 - **Drafts**: the last writer wins. A draft holds what is being
   typed, so only the kind of value is checked: the schema's type, any text for a scalar field
@@ -94,7 +96,7 @@ hub.handle("Form", "submit", ({ hub, object, input, by }) => {
 await hub.run({ id: "form", action: "submit", by: "app" }); // → Outcome
 ```
 
-- `hub.run` refuses `gone` (no such object or action), `disabled`, `stale` (changed by someone
+- `hub.run` refuses `gone` (no such object or action, or one its runner may not see), `disabled`, `stale` (changed by someone
   else since `base`, checked like a versioned write), `unhandled` (no handler for the object's
   type), and `invalid`: an action added with `{ submit: true }` runs only when every field's value
   fits its full schema (required, ranges, lengths, types; a number field takes text that reads as
@@ -102,7 +104,8 @@ await hub.run({ id: "form", action: "submit", by: "app" }); // → Outcome
 - On the wire an action is a standard A2UI `action`. `defineViewType`'s `a2ui.events` maps events
   to actions (by default an event runs the action of its name). `ui.button` puts
   `base: {"@path": "/meta/version"}` in its event's context; the other context values are the
-  handler's `input`. The client stub's `run(surfaceId, { name, context })` adds an `actionId`
+  handler's `input`. A run without a `base` (a plain A2UI button) is not checked for staleness,
+  except a submit, which is refused `stale`. The client stub's `run(surfaceId, { name, context })` adds an `actionId`
   (`<session>-<n>`) in `metadata.extensions.sw_views` and shows the run `running` at
   `/meta/actions/<event>` until its outcome arrives.
 - The outcome goes to the runner only: at `/meta/actions/<event>` (`{ status, error, actionId }`,

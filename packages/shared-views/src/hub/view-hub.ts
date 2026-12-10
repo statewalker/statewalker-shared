@@ -5,7 +5,16 @@ import type { ViewTypes } from "../objects/view-type.js";
 /** A change of the hub, numbered by its one sequence. */
 export type HubEvent =
   | { seq: number; kind: "published"; id: string }
-  | { seq: number; kind: "field"; id: string; field: string; value: unknown; by: string }
+  | {
+      seq: number;
+      kind: "field";
+      id: string;
+      field: string;
+      value: unknown;
+      by: string;
+      /** The writer's session, when the write named one. */
+      session?: string;
+    }
   | { seq: number; kind: "removed"; id: string };
 
 /** Why a write was refused (the profile's refusal codes):
@@ -39,6 +48,10 @@ export interface FieldWrite {
   /** The object version the writer saw: a write to a versioned field is refused `stale` when
    * someone else changed the object after it. Without one (the app's own writes), not checked. */
   base?: number;
+  /** The write this one derives from (an app's reaction to a subscriber's write): the stale check
+   * counts it as that writer's own change, so it never makes that writer's next write or submit
+   * stale. */
+  cause?: { by: string; session?: string };
 }
 
 /** A run of an object's action. */
@@ -208,12 +221,24 @@ export class ViewHub {
     const seq = ++this.seq;
     field.value = structuredClone(w.value);
     object.version = seq;
-    this.remember(object.id, seq, writer ?? w.by);
+    const cause =
+      w.cause && (w.cause.session !== undefined ? `${w.cause.by}#${w.cause.session}` : w.cause.by);
+    this.remember(object.id, seq, cause ?? writer ?? w.by);
     if (writer !== undefined && w.writeId !== undefined) {
       this.writers.set(writer, { writeId: w.writeId, seq });
     }
     try {
-      this.emit({ seq, kind: "field", id: w.id, field: w.field, value: field.value, by: w.by });
+      const { id, field: name, by, session } = w;
+      const value = field.value;
+      this.emit({
+        seq,
+        kind: "field",
+        id,
+        field: name,
+        value,
+        by,
+        ...(session !== undefined ? { session } : {}),
+      });
     } finally {
       // After the event, so a write derived in an `onUpdate` listener is ordered after this one.
       field.notify();
@@ -234,11 +259,12 @@ export class ViewHub {
   /** Runs an action, checked like a versioned write: refused `gone` (no such object or action),
    * `disabled`, `stale` (changed by someone else since `base`), `unhandled` (no handler), or
    * `invalid` (a submit whose fields do not fit their full schemas, or the handler's refusal).
+   * A runner that may not see the object is answered `gone`, as for a missing one.
    * Accepted, its `seq` is the hub's last change once the handler is done, so a handler that
    * removes its own object still reports. */
   async run(r: ActionRun): Promise<Outcome> {
     const object = this.objects.get(r.id);
-    if (!object) return { accepted: false, refusal: "gone" };
+    if (!object || !this.canSee(r.by, object)) return { accepted: false, refusal: "gone" };
     const action = Object.hasOwn(object.actions, r.action) ? object.actions[r.action] : undefined;
     if (!action) return { accepted: false, refusal: "gone", detail: `no action ${r.action}` };
     if (!action.enabled) return { accepted: false, refusal: "disabled", detail: r.action };

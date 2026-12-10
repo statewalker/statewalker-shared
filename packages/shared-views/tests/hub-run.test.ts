@@ -154,3 +154,51 @@ describe("ViewHub.run", () => {
     });
   });
 });
+
+describe("ViewHub.run: access and derived writes", () => {
+  it("a run on an object its runner may not see is refused gone", async () => {
+    const hub = new ViewHub({}, { access: { canSee: (clientId) => clientId !== "b" } });
+    hub.publish(new Place("p"));
+    hub.handle("Place", "reset", () => undefined);
+    expect(await hub.run({ id: "p", action: "reset", by: "b", base: 1 })).toEqual({
+      accepted: false,
+      refusal: "gone",
+    });
+    expect(await hub.run({ id: "p", action: "reset", by: "a", base: 1 })).toMatchObject({
+      accepted: true,
+    });
+  });
+
+  it("a field event carries its writer's session", () => {
+    const { hub } = started();
+    const events: unknown[] = [];
+    hub.subscribe((e) => events.push(e));
+    hub.write({ id: "p", field: "name", value: "Bern", by: "a", session: "s" });
+    expect(events).toEqual([
+      { seq: 2, kind: "field", id: "p", field: "name", value: "Bern", by: "a", session: "s" },
+    ]);
+  });
+
+  it("a write derived from a writer's write (its cause) counts as that writer's own change", async () => {
+    const run = async (derive: (e: { by: string; session?: string }) => object) => {
+      const { hub, runs } = started();
+      hub.subscribe((e) => {
+        if (e.kind === "field" && e.field === "lat") {
+          hub.write({ id: "p", field: "note", value: "derived", by: "app", ...derive(e) });
+        }
+      });
+      hub.write({ id: "p", field: "name", value: "Bern", by: "a", session: "s" });
+      hub.write({ id: "p", field: "lat", value: 1, by: "a", session: "s" });
+      const outcome = await hub.run({ id: "p", action: "submit", by: "a", session: "s", base: 1 });
+      return { outcome, runs };
+    };
+    const caused = await run((e) => ({ cause: { by: e.by, session: e.session } }));
+    expect(caused.outcome).toMatchObject({ accepted: true });
+    const uncaused = await run(() => ({}));
+    expect(uncaused.outcome).toMatchObject({
+      accepted: false,
+      refusal: "stale",
+      detail: "changed by app since 1",
+    });
+  });
+});

@@ -152,13 +152,19 @@ describe("actions over the wire", () => {
     checkFrames(frames);
   });
 
-  it("an action without a base is refused stale", async () => {
+  it("an action without a base runs unchecked, unless it is a submit (refused stale)", async () => {
     const { net, connect, frames } = setup(startedHub());
     const A = connect("a");
     await net.flush();
-    const run = A.client.run(FORM_ID, { name: "reset", sourceComponentId: "reset" });
+    const reset = A.client.run(FORM_ID, { name: "reset", sourceComponentId: "reset" });
+    const submit = A.client.run(FORM_ID, { name: "submit", sourceComponentId: "submit" });
     await net.flush();
-    expect(await run).toMatchObject({ accepted: false, refusal: "stale" });
+    expect(await reset).toMatchObject({ accepted: true });
+    expect(await submit).toMatchObject({
+      accepted: false,
+      refusal: "stale",
+      detail: "no base version",
+    });
     checkFrames(frames);
   });
 
