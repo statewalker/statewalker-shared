@@ -8,6 +8,10 @@
 // it, the server's value shows (this write's, or a later writer's). A refused write drops its
 // layer and is recorded in `refusals`, for this client only.
 //
+// Continuous fields (by the surface's profile): one write per path is in flight. A newer write
+// waits behind it and is sent when its answer arrives; a write that replaces the waiting one
+// resolves the replaced one at once as `coalesced` (it is never sent).
+//
 // Actions: `run` sends an A2UI action with an actionId `<session>-<n>` in its metadata and shows
 // the run as `running` at `/meta/actions/<event>` (a local layer) until its outcome arrives as the
 // `agentFunctionResponse` to that id, which comes even when the run removed its own surface.
@@ -54,9 +58,10 @@ export interface ClientStubOptions {
   session?: string;
 }
 
-/** A write's answer: applied as the hub's change `seq`, or refused. */
+/** A write's answer: applied as the hub's change `seq`, or refused. `coalesced`: a continuous
+ * write replaced by a newer one of this client before it was sent (never sent; `seq` is 0). */
 export type WriteOutcome =
-  | ({ accepted: true } & WriteAck)
+  | ({ accepted: true; coalesced?: true } & WriteAck)
   | { accepted: false; refusal: Refusal; detail: string };
 
 /** A run's outcome: accepted as the hub's change `seq` (its last once the handler was done), or
@@ -102,7 +107,8 @@ interface Pending {
   value: unknown;
   /** The object version the writer saw (sent as `setData`'s `base`). */
   base?: number;
-  callId: string;
+  /** Its call id, given when it is sent (a continuous write waiting behind another has none). */
+  callId?: string;
   resolve(outcome: WriteOutcome): void;
 }
 
@@ -226,11 +232,22 @@ export class ClientStub {
         path,
         value: structuredClone(value),
         ...(base !== undefined ? { base } : {}),
-        callId: `${this.session}-${this.nextWrite++}`,
         resolve,
       };
-      this.pending.push(p);
-      this.sendWrite(p);
+      if (this.isContinuous(surfaceId, path)) {
+        const same = this.pending.filter((x) => x.surfaceId === surfaceId && x.path === path);
+        const waiting = same.find((x) => x.callId === undefined);
+        if (waiting) {
+          // The newest value replaces the one waiting behind the write in flight.
+          this.pending = this.pending.filter((x) => x !== waiting);
+          waiting.resolve({ accepted: true, seq: 0, coalesced: true });
+        }
+        this.pending.push(p);
+        if (same.length === 0) this.sendWrite(p);
+      } else {
+        this.pending.push(p);
+        this.sendWrite(p);
+      }
       this.dataChanged(surfaceId);
     });
   }
@@ -275,7 +292,15 @@ export class ClientStub {
     return this.frames.add(({ direction, frame }) => listener(direction, frame));
   }
 
+  /** Whether the surface's profile makes `path` a continuous field's path. */
+  private isContinuous(surfaceId: string, path: string): boolean {
+    const policies = this.surfaces.get(surfaceId)?.profile?.policies ?? {};
+    const norm = `/${pathParts(path).join("/")}`;
+    return Object.hasOwn(policies, norm) && policies[norm] === "continuous";
+  }
+
   private sendWrite(p: Pending): void {
+    p.callId = `${this.session}-${this.nextWrite++}`;
     this.send({
       version: A2UI_VERSION,
       callAgentFunction: {
@@ -395,6 +420,11 @@ export class ClientStub {
           ? { accepted: false, refusal: response.error.code, detail: response.error.message }
           : { accepted: true, ...response.value },
       );
+      // A continuous write waiting behind this one goes out now.
+      const waiting = this.pending.find(
+        (x) => x.surfaceId === p.surfaceId && x.path === p.path && x.callId === undefined,
+      );
+      if (waiting) this.sendWrite(waiting);
       this.dataChanged(p.surfaceId);
     }
   }

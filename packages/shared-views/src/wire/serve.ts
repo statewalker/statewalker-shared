@@ -1,19 +1,26 @@
 // The server stub: serves a hub's objects to one connection as A2UI surfaces, one per object,
 // through each object's view type's form (or the generic form).
 //
-//   hello            → every published object opened
+//   hello            → every published object the client sees (`hub.canSee`) opened
 //   hub "published"  → createSurface (with the profile) · updateComponents · updateDataModel "/"
-//   hub "field"      → updateDataModel at the field's path, then at /meta/version
+//   hub "field"      → updateDataModel at the field's path, then at /meta/version; or, when the
+//                      change hides the object from this client, deleteSurface (and when it
+//                      shows it, the surface opened)
 //   hub "removed"    → deleteSurface
 //   callAgentFunction setData → hub.write → agentFunctionResponse (to this connection only)
 //   action → hub.run → updateDataModel /meta/actions/<event> (while the surface is shown) and
 //            agentFunctionResponse to its actionId, both to this connection only
+//
+// Access, per connection (its `hello.clientId`): a hidden object is never sent; the fields the
+// client may not write (`hub.canWrite`) are left out of its profile's policies and their
+// components are marked read-only. Both are decided when the surface opens.
 
 import {
   type A2uiForm,
   actionFor,
   fieldAt,
   genericFormFor,
+  markReadOnly,
   pathOf,
   surfaceDataModel,
   surfaceMetadata,
@@ -69,15 +76,22 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     const form = formOf(object);
     const surfaceId = object.id;
     shown.add(surfaceId);
+    const writable = (field: string) => hub.canWrite(clientId, object, field);
+    const readOnly = new Set(
+      Object.entries(form.fields)
+        .filter(([, field]) => !writable(field))
+        .map(([path]) => path),
+    );
     send({
       version,
       createSurface: {
         surfaceId,
         catalogId: options.catalogId ?? VIEWS_CATALOG_ID,
-        metadata: surfaceMetadata(form, object),
+        metadata: surfaceMetadata(form, object, writable),
       },
     });
-    send({ version, updateComponents: { surfaceId, components: form.components(object) } });
+    const components = markReadOnly(form.components(object), readOnly);
+    send({ version, updateComponents: { surfaceId, components } });
     let model = surfaceDataModel(form, object);
     for (const [event, status] of Object.entries(runs.get(surfaceId) ?? {})) {
       model = setPath(model, actionStatusPath(event), status);
@@ -93,10 +107,14 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
   const onEvent = (event: HubEvent) => {
     if (event.kind === "published") {
       const object = hub.get(event.id);
-      if (object) open(object);
+      if (object && hub.canSee(clientId, object)) open(object);
     } else if (event.kind === "field") {
       const object = hub.get(event.id);
-      if (!object || !shown.has(event.id)) return;
+      if (!object) return;
+      // The change may hide the object from this client, or show it.
+      const visible = hub.canSee(clientId, object);
+      if (!visible) return close(event.id);
+      if (!shown.has(event.id)) return open(object);
       const surfaceId = event.id;
       const path = pathOf(formOf(object), event.field);
       if (path) send({ version, updateDataModel: { surfaceId, path, value: event.value } });
@@ -133,7 +151,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
       const detail = name === SET_DATA ? "setData needs a path and a value" : `no function ${name}`;
       return respond(id, { accepted: false, refusal: "invalid", detail });
     }
-    if (!object || !shown.has(c.surfaceId))
+    if (!object || !shown.has(c.surfaceId) || !hub.canSee(clientId, object))
       return respond(id, { accepted: false, refusal: "gone" });
     const field = fieldAt(formOf(object), args.path);
     if (!field) {
@@ -223,7 +241,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
       clientId = frame.hello.clientId;
       offHub?.();
       for (const surfaceId of [...shown]) close(surfaceId);
-      for (const object of hub.list()) open(object);
+      for (const object of hub.list()) if (hub.canSee(clientId, object)) open(object);
       offHub = hub.subscribe(onEvent);
     }
   });

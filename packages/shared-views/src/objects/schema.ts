@@ -107,3 +107,55 @@ export function submitProblem(
 }
 
 const article = (word: string) => `${/^[aeiou]/.test(word) ? "an" : "a"} ${word}`;
+
+/** Why `value` cannot be a continuous field's value, or undefined when it can. A continuous value
+ * (a map's center and zoom) is written whole, as one value, so all of its schema is checked: its
+ * type (no text for a number), its required properties, each property in turn, ranges and
+ * lengths; null only where the schema is nullable. */
+export function continuousProblem(schema: FieldSchema, value: unknown): string | undefined {
+  return wholeProblem(schema, value, "");
+}
+
+function wholeProblem(schema: FieldSchema, value: unknown, at: string): string | undefined {
+  if (value === undefined) return `${at}is missing`;
+  const kind = kindOf(value);
+  const want = schema.type;
+  if (kind === "null") {
+    return !want || want === "null" || schema.nullable ? undefined : `${at}must not be null`;
+  }
+  if (want) {
+    const fits =
+      kind === want ||
+      (want === "integer" && kind === "number" && Number.isInteger(value as number));
+    if (!fits) {
+      const what =
+        want === "integer" ? "an integer" : `${/^[aeiou]/.test(want) ? "an" : "a"} ${want}`;
+      return `${at}must be ${what}`;
+    }
+  }
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return `${at}must be a finite number`;
+    if (schema.minimum !== undefined && value < schema.minimum)
+      return `${at}must be at least ${schema.minimum}`;
+    if (schema.maximum !== undefined && value > schema.maximum)
+      return `${at}must be at most ${schema.maximum}`;
+  }
+  if (typeof value === "string") {
+    if (schema.minLength !== undefined && value.length < schema.minLength)
+      return `${at}is too short`;
+    if (schema.maxLength !== undefined && value.length > schema.maxLength)
+      return `${at}is too long`;
+  }
+  if (kind === "object") {
+    const o = value as Record<string, unknown>;
+    for (const key of schema.required ?? []) {
+      if (!Object.hasOwn(o, key) || o[key] === undefined) return `${at}${key} is missing`;
+    }
+    for (const [key, sub] of Object.entries(schema.properties ?? {})) {
+      if (!Object.hasOwn(o, key)) continue;
+      const problem = wholeProblem(sub, o[key], `${at}${key} `);
+      if (problem) return problem;
+    }
+  }
+  return undefined;
+}

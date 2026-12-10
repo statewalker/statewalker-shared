@@ -30,6 +30,14 @@ export {
   walkTree,
 } from "./a2ui/index.js";
 export {
+  bindSurfaceValue,
+  ContinuousBinding,
+  type ContinuousOptions,
+  type SurfaceBinding,
+  type SurfaceBindingOptions,
+} from "./bindings/index.js";
+export {
+  type AccessPolicy,
   type ActionContext,
   type ActionHandler,
   type ActionRefusal,
@@ -39,9 +47,11 @@ export {
   type Outcome,
   type Refusal,
   ViewHub,
+  type ViewHubOptions,
 } from "./hub/index.js";
 export {
   Action,
+  continuousProblem,
   defineViewType,
   draftProblem,
   Field,
