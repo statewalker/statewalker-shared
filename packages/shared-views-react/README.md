@@ -86,8 +86,10 @@ const files: FileFunctions = {
   runs; text, Markdown (escaped, then formatted; links stay text) and JSON in a `sandbox=""`
   `srcdoc` frame with a `default-src 'none'` CSP; a PDF (starting with `%PDF-`) in a frame of a blob
   the app typed `application/pdf`, since browsers refuse PDFs in sandboxed frames; anything else is
-  download only, as `application/octet-stream`. A preview never opens in a new tab: a blob opened
-  there runs in the app's origin.
+  download only, as `application/octet-stream`. Any URL the page holds may be opened as a page of its
+  own ("open in new tab"), where a blob URL runs in the app's origin: the download link is an
+  `application/octet-stream` blob, an SVG shows through a `data:` URL, and only raster images and
+  PDFs get typed blobs. `files` is read once, like the registry.
 
 ## API
 

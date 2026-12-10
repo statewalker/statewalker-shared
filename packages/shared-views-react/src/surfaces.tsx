@@ -15,12 +15,12 @@ export interface RegistryOptions {
   registry?: ComponentRegistry;
   /** Components added over the registry's, by type (a catalog object). */
   components?: ComponentCatalog;
-  /** The host's file functions, for the profile's openFile and uploadFile. */
+  /** The host's file functions, for the profile's openFile and uploadFile (read once). */
   files?: FileFunctions;
 }
 
 /** A mirror of a client stub's surfaces in web_core, for as long as the calling component is
- * mounted (undefined before its first effect). The registry and components are read once:
+ * mounted (undefined before its first effect). The registry, components and files are read once:
  * register an app's components before rendering. */
 export function useSurfaceMirror(
   client: ClientStub,
@@ -30,7 +30,8 @@ export function useSurfaceMirror(
     (options.registry ?? createRegistry()).extend(options.components),
   );
   const [mirror, setMirror] = useState<SurfaceMirror>();
-  const files = options.files;
+  // Read once, like the registry: a new object each render must not rebuild the mirror.
+  const [files] = useState(() => options.files);
   useEffect(() => {
     const m = new SurfaceMirror(client, registry, { files });
     setMirror(m);

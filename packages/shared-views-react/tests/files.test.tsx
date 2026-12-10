@@ -136,3 +136,56 @@ describe("without file functions", () => {
     expect(screen.getByRole("status").textContent).toMatch(/files are not available/);
   });
 });
+
+describe("what an opened file's URLs can run", () => {
+  /** The blobs the page made object URLs of, by URL. */
+  function trackBlobs() {
+    const blobs = new Map<string, Blob>();
+    const create = URL.createObjectURL;
+    URL.createObjectURL = (blob: Blob) => {
+      const url = create.call(URL, blob);
+      blobs.set(url, blob);
+      return url;
+    };
+    return { blobs, restore: () => (URL.createObjectURL = create) };
+  }
+
+  it("downloads as application/octet-stream, and shows an SVG through a data: URL", async () => {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>';
+    const { files } = fakeFiles([], {
+      name: "x.svg",
+      type: "image/svg+xml",
+      content: new Blob([svg]),
+    });
+    const tracked = trackBlobs();
+    try {
+      const { click } = await renderAttachments(files);
+      await click("Open report");
+      const href = screen.getByRole("link", { name: /Download/ }).getAttribute("href") ?? "";
+      expect(tracked.blobs.get(href)?.type).toBe("application/octet-stream");
+      const src = screen.getByRole("img").getAttribute("src") ?? "";
+      expect(src.startsWith("data:image/svg+xml;base64,")).toBe(true);
+      // no blob URL the page holds is typed as something that runs script
+      for (const blob of tracked.blobs.values()) expect(blob.type).not.toMatch(/svg|html/);
+    } finally {
+      tracked.restore();
+    }
+  });
+});
+
+describe("ViewsSurfaces with files", () => {
+  it("keeps its mirror when re-rendered with a new files object", async () => {
+    const env = setup(attachmentsHub());
+    env.hub.publish(new Attachments("att"));
+    const a = env.connect("a");
+    const { files } = fakeFiles();
+    const view = render(<ViewsSurfaces client={a.client} files={{ ...files }} />);
+    await env.settle();
+    fireEvent.click(screen.getByRole("button", { name: "Open report" }));
+    for (let i = 0; i < 5; i++) await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    view.rerender(<ViewsSurfaces client={a.client} files={{ ...files }} />);
+    await env.settle();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+});

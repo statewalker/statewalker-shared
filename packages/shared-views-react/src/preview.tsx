@@ -180,7 +180,22 @@ function useObjectUrl(blob: Blob | undefined): string | undefined {
   return url;
 }
 
-type Shown = { kind: PreviewKind; blob: Blob; text?: string };
+/**
+ * How an opened file is shown. Every URL the page holds may be opened as a top-level document
+ * (a link's or an image's "open in new tab"), where a blob URL runs in the app's origin: the
+ * download is an `application/octet-stream` blob; an SVG shows through a `data:` URL (an opaque
+ * origin, and browsers refuse top-level `data:` navigation); only types that never run script
+ * (raster images, a PDF) get a typed blob.
+ */
+type Shown = { kind: PreviewKind; download: Blob; typed?: Blob; dataUrl?: string; text?: string };
+
+const toBase64 = (bytes: Uint8Array) => {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
+};
 
 /** How an opened file is shown: its kind, the blob retyped by the app, its text when needed. */
 function useShown(preview: { name: string; type: string; blob: Blob } | undefined) {
@@ -192,14 +207,30 @@ function useShown(preview: { name: string; type: string; blob: Blob } | undefine
     void (async () => {
       const head = new Uint8Array(await preview.blob.slice(0, 8).arrayBuffer());
       const { kind, type } = previewKind(preview.name, preview.type, head);
-      const blob = new Blob([preview.blob], { type });
+      const download = new Blob([preview.blob], { type: "application/octet-stream" });
+      const svg = type === "image/svg+xml";
+      const dataUrl = svg
+        ? `data:${type};base64,${toBase64(new Uint8Array(await preview.blob.arrayBuffer()))}`
+        : undefined;
+      const typed =
+        (kind === "image" && !svg) || kind === "pdf"
+          ? new Blob([preview.blob], { type })
+          : undefined;
       const textual = kind === "text" || kind === "markdown" || kind === "json";
       const text = textual
         ? kind !== "json" && preview.blob.size > MAX_TEXT
           ? `${await preview.blob.slice(0, MAX_TEXT).text()}\n…`
           : await preview.blob.text()
         : undefined;
-      if (live) setShown({ kind, blob, ...(text !== undefined ? { text } : {}) });
+      if (live) {
+        setShown({
+          kind,
+          download,
+          ...(typed ? { typed } : {}),
+          ...(dataUrl ? { dataUrl } : {}),
+          ...(text !== undefined ? { text } : {}),
+        });
+      }
     })();
     return () => {
       live = false;
@@ -208,20 +239,21 @@ function useShown(preview: { name: string; type: string; blob: Blob } | undefine
   return shown;
 }
 
-/** The file opened on a surface: its name, size, a download link (never a new tab: a blob opened
- * there runs in the app's origin) and its preview. */
+/** The file opened on a surface: its name, size, a download link (an `application/octet-stream`
+ * blob: opened in a new tab it never renders) and its preview. */
 export function FilePreview({ mirror, surfaceId }: { mirror: SurfaceMirror; surfaceId: string }) {
   useTransfers(mirror, surfaceId);
   const preview = mirror.preview(surfaceId);
   const shown = useShown(preview);
-  const url = useObjectUrl(shown?.blob);
+  const downloadUrl = useObjectUrl(shown?.download);
+  const typedUrl = useObjectUrl(shown?.typed);
   if (!preview) return null;
   return (
     <div className="sw-preview" role="dialog" aria-label={`Preview of ${preview.name}`}>
       <header>
         <strong>{preview.name}</strong> <span>{formatSize(preview.blob.size)}</span>
-        {url ? (
-          <a href={url} download={preview.name}>
+        {downloadUrl ? (
+          <a href={downloadUrl} download={preview.name}>
             Download
           </a>
         ) : null}
@@ -230,7 +262,12 @@ export function FilePreview({ mirror, surfaceId }: { mirror: SurfaceMirror; surf
         </button>
       </header>
       {shown ? (
-        <PreviewBody kind={shown.kind} url={url} text={shown.text} name={preview.name} />
+        <PreviewBody
+          kind={shown.kind}
+          url={shown.dataUrl ?? typedUrl}
+          text={shown.text}
+          name={preview.name}
+        />
       ) : null}
     </div>
   );
