@@ -16,5 +16,5 @@ export interface ViewType<T extends ViewObject = ViewObject> {
 export type ViewTypes = Readonly<Record<string, ViewType<any>>>;
 
 export function defineViewType<T extends ViewObject>(definition: ViewType<T>): ViewType<T> {
-  return definition;
+  throw new Error("deliberately broken: the integration probe of statewalker/statewalker-root#669");
 }
