@@ -2,7 +2,7 @@
 // components the shared-views `ui.*` builders emit, and the check and format functions), plus the
 // components an app registers with a schema, all under the views catalog id the surfaces name.
 
-import { Catalog, type ComponentApi } from "@a2ui/web_core";
+import { Catalog, type ComponentApi, type FunctionImplementation } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { VIEWS_CATALOG_ID } from "@statewalker/shared-views";
 
@@ -35,10 +35,12 @@ export function bindable(schema: Record<string, unknown>): Record<string, unknow
   };
 }
 
-/** The views catalog: the basic components and functions, and `extra` components by type. */
+/** The views catalog: the basic components and functions, `extra` components by type, and
+ * `functions` (the renderer's client functions, `openFile` and `uploadFile`). */
 export function viewsCatalog(
   extra: Readonly<Record<string, ComponentSchema>> = {},
   catalogId: string = VIEWS_CATALOG_ID,
+  functions: readonly FunctionImplementation[] = [],
 ): Catalog<ComponentApi> {
   const basic = basicCatalog as unknown as Catalog<ComponentApi>;
   const types = Object.keys(extra).filter(
@@ -51,13 +53,13 @@ export function viewsCatalog(
         components: Object.fromEntries(types.map((type) => [type, extra[type]])),
       })
     : undefined;
-  const functions = BASIC_FUNCTIONS.filter((name) => basic.functions.has(name));
+  const basicFunctions = BASIC_FUNCTIONS.filter((name) => basic.functions.has(name));
   return basic.derive({
     catalogId,
     components: [
       ...BASIC_COMPONENTS,
       ...types.map((type) => custom?.components.get(type) as ComponentApi),
     ],
-    functions,
+    functions: [...basicFunctions, ...functions],
   });
 }

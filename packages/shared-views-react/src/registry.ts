@@ -3,7 +3,7 @@
 // (a map, an editor) with `registerComponent`, or passes them as a catalog object. A type with no
 // component renders a visible fallback.
 
-import type { Catalog, ComponentApi, ComponentNode } from "@a2ui/web_core";
+import type { Catalog, ComponentApi, ComponentNode, FunctionImplementation } from "@a2ui/web_core";
 import type { ClientStub, WriteOutcome } from "@statewalker/shared-views";
 import type { ComponentType } from "react";
 import { BASIC_COMPONENTS, type ComponentSchema, viewsCatalog } from "./catalog.js";
@@ -81,12 +81,13 @@ export class ComponentRegistry {
     return new ComponentRegistry(Object.fromEntries(this.entries)).register(extra);
   }
 
-  /** The web_core catalog for these components: the basic catalog and the registered schemas. */
-  catalog(): Catalog<ComponentApi> {
+  /** The web_core catalog for these components: the basic catalog, the registered schemas, and
+   * the client `functions` given. */
+  catalog(functions: readonly FunctionImplementation[] = []): Catalog<ComponentApi> {
     const schemas: Record<string, ComponentSchema> = {};
     for (const [type, { schema }] of this.entries) {
       if (schema && !(BASIC_COMPONENTS as readonly string[]).includes(type)) schemas[type] = schema;
     }
-    return viewsCatalog(schemas);
+    return viewsCatalog(schemas, undefined, functions);
   }
 }
