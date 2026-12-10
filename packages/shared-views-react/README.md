@@ -5,7 +5,9 @@ A React renderer of the surfaces a `@statewalker/shared-views` client stub shows
 apps extend. Decided in statewalker-root's ADRs `ui-objects-and-shared-views` and
 `a2ui-profile-the-one-wire`; the terms are in this repository's `GLOSSARY.md`.
 
-Not released yet (`"private": true`).
+```sh
+pnpm add @statewalker/shared-views-react
+```
 
 ## Usage
 

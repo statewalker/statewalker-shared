@@ -1,7 +1,7 @@
 {
   "name": "@statewalker/shared-views",
   "version": "0.0.0",
-  "private": true,
+  "private": false,
   "type": "module",
   "description": "View objects an app publishes, served to every subscriber as A2UI surfaces through the statewalker A2UI profile.",
   "bugs": {
@@ -50,5 +50,8 @@
     "typescript": "catalog:",
     "vitest": "catalog:"
   },
-  "sideEffects": false
+  "sideEffects": false,
+  "publishConfig": {
+    "access": "public"
+  }
 }

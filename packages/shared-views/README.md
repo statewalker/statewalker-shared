@@ -5,7 +5,9 @@ surfaces through the statewalker A2UI profile. Subscribers never see the objects
 surface. Decided in statewalker-root's ADRs `ui-objects-and-shared-views` and
 `a2ui-profile-the-one-wire`; the terms are in this repository's `GLOSSARY.md`.
 
-Not released yet (`"private": true`).
+```sh
+pnpm add @statewalker/shared-views
+```
 
 ## Usage
 
