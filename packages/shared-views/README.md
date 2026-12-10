@@ -100,7 +100,11 @@ await hub.run({ id: "form", action: "submit", by: "app" }); // → Outcome
   else since `base`, checked like a versioned write), `unhandled` (no handler for the object's
   type), and `invalid`: an action added with `{ submit: true }` runs only when every field's value
   fits its full schema (required, ranges, lengths, types; a number field takes text that reads as
-  a number), and a handler may refuse.
+  a number), and a handler may refuse. Runs of one object run one at a time (handlers may be
+  async), so of two runs on the same version the first wins and the second sees its changes.
+- The server stub passes `requireBase` with a subscriber's writes and runs: a versioned write or
+  a submit without a `base` is refused `stale`, after the access, field, enabling and handler
+  checks (so a read-only field still answers `not-writable`, a disabled submit `disabled`).
 - On the wire an action is a standard A2UI `action`. `defineViewType`'s `a2ui.events` maps events
   to actions (by default an event runs the action of its name). `ui.button` puts
   `base: {"@path": "/meta/version"}` in its event's context; the other context values are the

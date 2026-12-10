@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { ViewHub } from "../src/index.js";
 import { MAP_ID, startedHub } from "./fixtures/app.js";
+import { MapView } from "./fixtures/map-view.js";
 import { checkFrames, setup } from "./support.js";
 
 const at = (lat: number, lng: number) => ({ lat, lng });
@@ -89,5 +91,56 @@ describe("versioned writes over the wire", () => {
         error: { code: "stale", message: expect.any(String) },
       },
     });
+  });
+});
+
+describe("refusals of writes and runs without a base, in the hub's order", () => {
+  it("a read-only versioned field is refused not-writable; a disabled submit disabled", async () => {
+    const hub = new ViewHub(
+      {},
+      { access: { canWrite: (clientId, _o, field) => !(clientId === "a" && field === "picked") } },
+    );
+    class Spot extends MapView {
+      constructor(id: string) {
+        super(id);
+        this.addAction("submit", "Submit", false, { submit: true });
+      }
+    }
+    hub.publish(new Spot(MAP_ID));
+    const { net, connect, frames } = setup(hub);
+    const { link } = connect("a");
+    await net.flush();
+    link.client.postMessage(
+      JSON.stringify({
+        version: "1.0",
+        callAgentFunction: {
+          surfaceId: MAP_ID,
+          functionCallId: "raw-1",
+          callFunction: { "@call": "setData", args: { path: "/fields/picked", value: at(1, 2) } },
+        },
+      }),
+    );
+    link.client.postMessage(
+      JSON.stringify({
+        version: "1.0",
+        action: {
+          name: "submit",
+          surfaceId: MAP_ID,
+          sourceComponentId: "submit",
+          timestamp: new Date().toISOString(),
+          context: {},
+          metadata: { extensions: { sw_views: { actionId: "raw-2" } } },
+        },
+      }),
+    );
+    await net.flush();
+    const codes = frames
+      .filter((f) => f.dir === "in" && "agentFunctionResponse" in (f.frame as object))
+      .map(
+        (f) =>
+          (f.frame as { agentFunctionResponse: { error?: { code: string } } }).agentFunctionResponse
+            .error?.code,
+      );
+    expect(codes).toEqual(["not-writable", "disabled"]);
   });
 });

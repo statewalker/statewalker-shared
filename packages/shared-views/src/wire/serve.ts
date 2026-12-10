@@ -157,9 +157,6 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     if (!field) {
       return respond(id, { accepted: false, refusal: "not-writable", detail: args.path });
     }
-    if (object.fields[field]?.policy === "versioned" && typeof args.base !== "number") {
-      return respond(id, { accepted: false, refusal: "stale", detail: "no base version" });
-    }
     const callId = parseCallId(id);
     const before = hub.seq;
     let outcome: Outcome;
@@ -171,6 +168,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
         by: clientId,
         ...(callId ? { session: callId.session, writeId: callId.n } : {}),
         ...(typeof args.base === "number" ? { base: args.base } : {}),
+        requireBase: true,
       });
     } catch (error) {
       // A hub listener threw after the write was applied (as its number `before + 1`): the
@@ -185,7 +183,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
    * only: at `/meta/actions/<event>` while the surface is still shown, and as the
    * `agentFunctionResponse` to its actionId (when it has one), so a run whose handler removed
    * its own surface still reports. A run without a `base` is not checked for staleness, except a
-   * submit's, which is refused `stale`. */
+   * submit's, which the hub refuses `stale` (`requireBase`, after its other checks). */
   const act = async ({ action: a }: ActionFrame) => {
     const extensions = (a.metadata?.extensions ?? {}) as Json;
     const actionId = (extensions[PROFILE_KEY] as Partial<ActionProfile> | undefined)?.actionId;
@@ -195,9 +193,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
       object && shown.has(a.surfaceId) ? actionFor(formOf(object), object, a.name) : undefined;
     let outcome: Outcome;
     if (!name) outcome = { accepted: false, refusal: "gone", detail: `no action ${a.name}` };
-    else if (typeof base !== "number" && object?.actions[name]?.submit) {
-      outcome = { accepted: false, refusal: "stale", detail: "no base version" };
-    } else {
+    else {
       const runId = typeof actionId === "string" ? parseCallId(actionId) : undefined;
       try {
         outcome = await hub.run({
@@ -206,6 +202,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
           by: clientId,
           ...(typeof base === "number" ? { base } : {}),
           input,
+          requireBase: true,
           ...(runId ? { session: runId.session } : {}),
         });
       } catch (error) {

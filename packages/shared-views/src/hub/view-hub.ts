@@ -52,6 +52,9 @@ export interface FieldWrite {
    * counts it as that writer's own change, so it never makes that writer's next write or submit
    * stale. */
   cause?: { by: string; session?: string };
+  /** A subscriber's write: to a versioned field it needs a `base`, or it is refused `stale` (once
+   * access and the field are checked). */
+  requireBase?: boolean;
 }
 
 /** A run of an object's action. */
@@ -68,6 +71,9 @@ export interface ActionRun {
   base?: number;
   /** What the action event carried besides its base. */
   input?: Json;
+  /** A subscriber's run: a submit needs a `base`, or it is refused `stale` (once access, the
+   * action, its enabling and its handler are checked). */
+  requireBase?: boolean;
 }
 
 /** What an action's handler gets. */
@@ -129,6 +135,8 @@ export class ViewHub {
   /** Per object: changes up to this seq are forgotten. */
   private readonly forgotten = new Map<string, number>();
   private readonly handlers = new Map<string, ActionHandler>();
+  /** Per object: the end of its runs so far (they run one at a time). */
+  private readonly runs = new Map<string, Promise<void>>();
   private draining = false;
 
   /** Who sees and writes what (empty: everyone everything). */
@@ -210,6 +218,9 @@ export class ViewHub {
     if (last && w.writeId !== undefined && w.writeId <= last.writeId) {
       return { accepted: true, seq: last.seq, duplicate: true };
     }
+    if (field.policy === "versioned" && w.base === undefined && w.requireBase) {
+      return { accepted: false, refusal: "stale", detail: "no base version" };
+    }
     if (field.policy === "versioned" && w.base !== undefined) {
       const by = this.changedByOthers(object, w.base, writer ?? w.by);
       if (by !== undefined) {
@@ -262,7 +273,22 @@ export class ViewHub {
    * A runner that may not see the object is answered `gone`, as for a missing one.
    * Accepted, its `seq` is the hub's last change once the handler is done, so a handler that
    * removes its own object still reports. */
-  async run(r: ActionRun): Promise<Outcome> {
+  run(r: ActionRun): Promise<Outcome> {
+    // One run of an object at a time: a run's stale check sees the effects of the runs before it,
+    // even when their handlers are async (the first against a version wins).
+    const next = (this.runs.get(r.id) ?? Promise.resolve()).then(() => this.runNow(r));
+    const settled = next.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.runs.set(r.id, settled);
+    void settled.then(() => {
+      if (this.runs.get(r.id) === settled) this.runs.delete(r.id);
+    });
+    return next;
+  }
+
+  private async runNow(r: ActionRun): Promise<Outcome> {
     const object = this.objects.get(r.id);
     if (!object || !this.canSee(r.by, object)) return { accepted: false, refusal: "gone" };
     const action = Object.hasOwn(object.actions, r.action) ? object.actions[r.action] : undefined;
@@ -277,6 +303,9 @@ export class ViewHub {
     }
     const handler = this.handlers.get(`${object.type}/${r.action}`);
     if (!handler) return { accepted: false, refusal: "unhandled", detail: r.action };
+    if (action.submit && r.base === undefined && r.requireBase) {
+      return { accepted: false, refusal: "stale", detail: "no base version" };
+    }
     if (action.submit) {
       const problems = Object.values(object.fields).flatMap((f) => {
         const problem = submitProblem(f.schema, f.value, f.required);

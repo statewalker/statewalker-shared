@@ -202,3 +202,64 @@ describe("ViewHub.run: access and derived writes", () => {
     });
   });
 });
+
+describe("ViewHub.run: first wins with async handlers", () => {
+  it("runs of one object are serialized: a second run on the same base sees the first's effects", async () => {
+    const { hub } = started();
+    fill(hub, { name: "Bern", lat: 1 });
+    const base = hub.seq;
+    hub.handle("Place", "submit", async ({ by }) => {
+      await new Promise((r) => setTimeout(r, 5));
+      hub.write({ id: "p", field: "note", value: `by ${by}`, by: "app" });
+      return undefined;
+    });
+    const [a, b] = await Promise.all([
+      hub.run({ id: "p", action: "submit", by: "a", base }),
+      hub.run({ id: "p", action: "submit", by: "b", base }),
+    ]);
+    expect(a).toMatchObject({ accepted: true });
+    expect(b).toMatchObject({ accepted: false, refusal: "stale" });
+    expect(hub.get("p")?.value("note")).toBe("by a");
+  });
+
+  it("a run of another object does not wait", async () => {
+    const hub = new ViewHub();
+    hub.publish(new Place("p"));
+    hub.publish(new Place("q"));
+    let release!: () => void;
+    hub.handle("Place", "reset", ({ object }) =>
+      object.id === "p" ? new Promise<undefined>((r) => (release = () => r(undefined))) : undefined,
+    );
+    const p = hub.run({ id: "p", action: "reset", by: "a" });
+    expect(await hub.run({ id: "q", action: "reset", by: "a" })).toMatchObject({ accepted: true });
+    release();
+    expect(await p).toMatchObject({ accepted: true });
+  });
+});
+
+describe("requireBase: a subscriber's versioned write or submit needs a base", () => {
+  it("checked after access, existence, enabling and handling", async () => {
+    const hub = new ViewHub({}, { access: { canWrite: (c) => c !== "ro" } });
+    class Versioned extends Place {
+      constructor(id: string) {
+        super(id);
+        this.addField("pick", { type: "string" }, "", "versioned");
+      }
+    }
+    hub.publish(new Versioned("p"));
+    const write = (by: string) =>
+      hub.write({ id: "p", field: "pick", value: "x", by, requireBase: true });
+    expect(write("ro")).toMatchObject({ refusal: "not-writable" });
+    expect(write("a")).toMatchObject({ refusal: "stale", detail: "no base version" });
+    expect(
+      hub.write({ id: "p", field: "name", value: "x", by: "a", requireBase: true }).accepted,
+    ).toBe(true);
+    const run = (action: string) => hub.run({ id: "p", action, by: "a", requireBase: true });
+    expect(await run("off")).toMatchObject({ refusal: "disabled" });
+    expect(await run("submit")).toMatchObject({ refusal: "unhandled" });
+    hub.handle("Place", "submit", () => undefined);
+    hub.handle("Place", "reset", () => undefined);
+    expect(await run("submit")).toMatchObject({ refusal: "stale", detail: "no base version" });
+    expect(await run("reset")).toMatchObject({ accepted: true });
+  });
+});
