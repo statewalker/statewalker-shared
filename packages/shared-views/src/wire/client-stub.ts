@@ -64,9 +64,11 @@ export type WriteOutcome =
   | ({ accepted: true; coalesced?: true } & WriteAck)
   | { accepted: false; refusal: Refusal; detail: string };
 
-/** A run's outcome: accepted as the hub's change `seq` (its last once the handler was done), or
- * refused. */
-export type RunOutcome = WriteOutcome;
+/** A run's outcome: accepted as the hub's change `seq` (its last once the handler was done),
+ * refused, or `interrupted`: the client reconnected before its outcome arrived, so the action may
+ * or may not have run (client-side only, never on the wire; a run is not re-sent, since runs are
+ * not idempotent). */
+export type RunOutcome = WriteOutcome | { accepted: false; interrupted: true; detail: string };
 
 /** An A2UI event to run on a surface, as a button or a menu item sends it. */
 export interface ActionEvent {
@@ -163,6 +165,7 @@ export class ClientStub {
       },
     });
     for (const p of [...this.pending]) if (p.callId !== undefined) this.sendCall(p);
+    this.interruptRuns();
     return this;
   }
 
@@ -294,6 +297,19 @@ export class ClientStub {
   /** Called with every frame in and out (for logs and inspectors); returns the unsubscriber. */
   onFrame(listener: (direction: "in" | "out", frame: unknown) => void): () => void {
     return this.frames.add(({ direction, frame }) => listener(direction, frame));
+  }
+
+  /** Settles every run still waiting for its outcome as `interrupted` (its outcome was lost with
+   * the connection) and drops its `running` layer. */
+  private interruptRuns(): void {
+    const runs = this.running;
+    this.running = [];
+    const detail = "connection lost before its outcome arrived: the action may or may not have run";
+    for (const run of runs) {
+      run.resolve({ accepted: false, interrupted: true, detail });
+      this.dataChanged(run.surfaceId);
+      this.changed(run.surfaceId, "action");
+    }
   }
 
   /** Whether the surface's profile makes `path` a continuous field's path. */

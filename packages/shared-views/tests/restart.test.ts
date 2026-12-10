@@ -151,4 +151,29 @@ describe("restart and reconnect", () => {
     expect(await w).toMatchObject({ accepted: false, refusal: "gone" });
     expect(A.client.hasPending()).toBe(false);
   });
+
+  it("a run still in flight when the client reconnects settles interrupted, not re-sent", async () => {
+    const { net, hub, connect, frames } = setup(startedHub());
+    const A = connect("a");
+    await net.flush();
+    const run = A.client.run(FORM_ID, { name: "reset" });
+    expect(A.client.model(FORM_ID)).toMatchObject({
+      meta: { actions: { reset: { status: "running" } } },
+    });
+    A.link.toServer.items.length = 0; // its outcome will never arrive
+    const link = net.link();
+    serve(hub, link.server);
+    A.client.connect(link.client);
+    expect(await run).toEqual({
+      accepted: false,
+      interrupted: true,
+      detail: expect.stringContaining("may or may not have run"),
+    });
+    expect(await A.client.lastRun(FORM_ID, "reset")).toMatchObject({ interrupted: true });
+    await net.flush();
+    const meta = A.client.model(FORM_ID).meta as { actions?: Record<string, unknown> } | undefined;
+    expect(meta?.actions?.reset).toBeUndefined();
+    const sentActions = frames.filter((f) => f.dir === "out" && "action" in (f.frame as object));
+    expect(sentActions).toHaveLength(1);
+  });
 });

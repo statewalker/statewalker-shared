@@ -145,7 +145,10 @@ client.connect(newPort);                             // hello with its surfaces,
   a surface id it already has), sends `deleteSurface` for each one gone or now hidden, and creates
   the new ones. The client then re-sends its writes still waiting for an answer with their
   original call ids: one the hub already applied is answered `duplicate`, one it never received is
-  applied once. A surface's profile (its policies) is the one sent when it was created.
+  applied once. Runs still waiting for their outcome are not re-sent (runs are not idempotent):
+  each settles at once as `{ accepted: false, interrupted: true, detail }` (client-side only,
+  never on the wire), its `running` status is dropped, and the action may or may not have run. A
+  surface's profile (its policies) is the one sent when it was created.
 - **Snapshot format, migration and rollback.** The snapshot is a new storage format:
   `{ format: "statewalker.shared-views.hub", formatVersion: 1, seq, objects, log }`. Restoring
   another format, an unknown format version or a malformed snapshot throws a clear error
