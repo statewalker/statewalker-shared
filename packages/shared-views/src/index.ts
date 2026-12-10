@@ -27,11 +27,13 @@ export {
   type SurfaceBindingOptions,
 } from "./bindings/index.js";
 export {
+  type AccessPolicy,
   type FieldWrite,
   type HubEvent,
   type Outcome,
   type Refusal,
   ViewHub,
+  type ViewHubOptions,
 } from "./hub/index.js";
 export {
   Action,
