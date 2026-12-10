@@ -2,7 +2,7 @@
 // fallback form of an object with no declared type.
 
 import type { Json, ViewObject } from "../objects/view-object.js";
-import { escapeKey, setPath } from "./paths.js";
+import { escapeKey, pathParts, setPath } from "./paths.js";
 import {
   type A2uiComponent,
   bind,
@@ -33,6 +33,17 @@ export function surfaceDataModel<T extends ViewObject>(form: A2uiForm<T>, object
     model = setPath(model, path, object.fields[field]?.value ?? null);
   }
   return setPath(model, VERSION_PATH, object.version);
+}
+
+/** The field a data-model path writes (only a field's own path, never one below it). */
+export function fieldAt(form: A2uiForm, path: string): string | undefined {
+  const normal = `/${pathParts(path).map(escapeKey).join("/")}`;
+  return Object.hasOwn(form.fields, normal) ? form.fields[normal] : undefined;
+}
+
+/** The data-model path that shows a field, if the form shows it. */
+export function pathOf(form: A2uiForm, field: string): string | undefined {
+  return Object.entries(form.fields).find(([, name]) => name === field)?.[0];
 }
 
 /** `createSurface.metadata`: the profile with each writable path's policy. */
