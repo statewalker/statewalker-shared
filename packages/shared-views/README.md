@@ -92,8 +92,10 @@ widget.on("moveend", () => binding.end(widget.getView()));
 
 - It is fed the value as shown (the server's, with this client's pending writes over it), so the
   client's own writes never come back as a remote change, and applying a value never writes it.
-- During a gesture, remote values are deferred. If the gesture wrote, its final write is later in
-  the hub's order and wins (the deferred value is dropped); if not, the deferred value is applied.
+- During a gesture, remote values are deferred. If the gesture wrote, its final value wins: the
+  deferred value is dropped, and the final value is written again when it equals the gesture's
+  last write but a different remote value arrived after it (so it is later in the hub's order).
+  If the gesture wrote nothing, the deferred value is applied.
 - Moves are written at most once per `throttleMs` (the trailing one included); `end` writes the
   final value at once. Timing uses `Date.now` and `setTimeout` (fake timers in tests).
 - `binding.setFollow(false)` unlinks the widget (a local view, never published);

@@ -10,8 +10,10 @@
 //   `throttleMs` (the trailing one included); `end` writes the final value at once, unless the
 //   widget is where the gesture began and nothing was written (a click).
 // - At the end of a gesture that wrote something, the deferred remote value is dropped: the
-//   user's final write comes later in the hub's order and supersedes it. A gesture that wrote
-//   nothing applies the deferred value.
+//   user's final value is written last and supersedes it. If the final value equals the
+//   gesture's last write but a different remote value was deferred (another client's write,
+//   later in the hub's order), the final value is written again so that it still wins. A
+//   gesture that wrote nothing applies the deferred value.
 // - `setFollow(false)` unlinks the widget: it keeps a local view that is never published, and
 //   nothing is written or applied. `setFollow(true)` jumps back to the shared value.
 //
@@ -131,12 +133,21 @@ export class ContinuousBinding<T> {
     this.localValue = value;
     this.cancelTrailing();
     if (!this.following) return;
-    // Written unless it is what this gesture last wrote, or (when it wrote nothing) where the
-    // widget was when the gesture began: a click that did not move writes nothing.
-    const base = wasGesture && !this.wroteInGesture ? this.startValue : this.lastWritten;
-    if (base === undefined || !this.equals(value, base)) this.send(value);
     const deferred = this.deferredValue;
     this.deferredValue = undefined;
+    const wrote = wasGesture && this.wroteInGesture;
+    // Written unless it is what this gesture last wrote, or (when it wrote nothing) where the
+    // widget was when the gesture began: a click that did not move writes nothing. A gesture that
+    // wrote writes its final value again when a different remote value was deferred (another
+    // client's, later in the hub's order than this gesture's last write): the final write wins.
+    const base = wasGesture && !this.wroteInGesture ? this.startValue : this.lastWritten;
+    if (
+      base === undefined ||
+      !this.equals(value, base) ||
+      (wrote && deferred !== undefined && !this.equals(deferred, value))
+    ) {
+      this.send(value);
+    }
     if (wasGesture && !this.wroteInGesture && deferred !== undefined) this.applyValue(deferred);
   }
 

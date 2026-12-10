@@ -67,6 +67,31 @@ describe("ContinuousBinding", () => {
     expect(applied).toEqual([7]);
   });
 
+  it("a gesture's final value is written again when a later remote value was deferred", () => {
+    const { binding, written, applied } = bound();
+    binding.remote(1);
+    binding.begin();
+    binding.move(2); // written at once
+    binding.remote(2); // this client's own write, as shown
+    binding.remote(3); // another client's, later in the hub's order
+    binding.end(2);
+    // The final value re-asserts after 3 in the hub's order: the gesture's final write wins.
+    expect(written).toEqual([2, 2]);
+    expect(applied).toEqual([1]);
+    expect(binding.local).toBe(2);
+    expect(binding.deferred).toBeUndefined();
+  });
+
+  it("a gesture whose deferred value is its own final write writes nothing more", () => {
+    const { binding, written } = bound();
+    binding.remote(1);
+    binding.begin();
+    binding.move(2);
+    binding.remote(2);
+    binding.end(2);
+    expect(written).toEqual([2]);
+  });
+
   it("a gesture that wrote nothing applies the value deferred during it", () => {
     const { binding, written, applied } = bound();
     binding.remote(1);
