@@ -1,7 +1,7 @@
 // Test fixture (ported from the views-a2ui prototype): a shared map. Its view (center and zoom)
 // is one continuous field, its picked point a versioned one, its markers read-only data.
 
-import { bind, defineViewType, ui, ViewObject } from "../../src/index.js";
+import { bind, defineViewType, type SurfaceNode, ui, ViewObject } from "../../src/index.js";
 
 export interface LatLng {
   lat: number;
@@ -78,3 +78,18 @@ export const MapViewType = defineViewType<MapView>({
     ],
   },
 });
+
+const num = (v: number) => Number(v.toFixed(4));
+
+/** How the custom `Map` prints in a text rendering (the prototype's CLI lines). */
+export const mapText = (node: SurfaceNode): string[] => {
+  const view = node.props.view as Partial<MapViewState> | undefined;
+  const picked = node.props.picked as LatLng | null | undefined;
+  const markers = (node.props.markers as Array<{ label: string }> | undefined) ?? [];
+  const at = view?.center ? `${num(view.center.lat)}, ${num(view.center.lng)} z${view.zoom}` : "?";
+  const pick = picked ? `${num(picked.lat)}, ${num(picked.lng)}` : "none";
+  return [
+    `(map) view ${at}`,
+    `      picked ${pick} · markers ${markers.map((m) => m.label).join(", ")}`,
+  ];
+};

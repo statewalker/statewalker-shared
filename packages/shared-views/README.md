@@ -165,6 +165,34 @@ data model alone (no DOM, no web_core): bound props resolved (`paths` keeps wher
 failing messages). `evaluateCheck(call, args)` evaluates one check. CLIs and agents read surfaces
 with it.
 
+## Text rendering
+
+`clientText(client, options?)` prints every surface a client shows, `surfaceText(client,
+surfaceId, options?)` one of them, as text for CLIs and logs: from the surface's components and
+data model alone (`resolveSurface`; no DOM, no web_core). One box per surface:
+
+```
+┌─ form
+│ ▌ Describe a place
+│ Name*: [Louvre]
+│ Latitude* (-90..90): [120] ~  ⚠ Latitude must be a number from -90 to 90
+│ [▶ Submit]   [ Reset view ]
+│ ! invalid: lat must be from -90 to 90
+└─
+```
+
+- Headings (`## …`) print `▌ …`; `*` marks a required field, `(min..max)` a numeric range, `~` a
+  write of this client waiting for its answer, `⚠` the first failing check of a non-empty value,
+  `(read-only)` a component marked read-only. A Row prints on one line.
+- Buttons print `[ label ]`, the primary one `[▶ label]`. A notice prints `! …` for the `error`
+  tone (a run's refusal, which only its runner's surface holds), `[tone] …` for another tone.
+- `options.components` prints an app's own components (or replaces a built-in printer):
+  `{ Map: (node, ctx) => string[] }`, with `ctx.render(child)` and `ctx.pending(path)`. A
+  component with no printer prints a generic line `<Type id>`, then its children.
+- The client is any `TextClient` (`surfaceIds`, `surface`, `hasPending`): the `ClientStub` is one.
+  A write refused to this client (`client.refusals`) is not printed: only what the surface's data
+  model holds is.
+
 ## Continuous binding
 
 `bindSurfaceValue` binds any widget (no DOM needed) to a continuous field of a surface:
@@ -228,6 +256,6 @@ const hub = new ViewHub(types, {
 - `wire`: the server stub `serve` and the `ClientStub`, over a MessagePort-like `Port`.
 - `a2ui`: the profile's constants and frames, the `ui.*` component helpers (their ids are always
   UAX #31 identifiers), the generic fallback form of an object with no declared view type, and
-  the DOM-free surface tree resolver with the checks' evaluation.
+  the DOM-free surface tree resolver with the checks' evaluation, and the text rendering.
 - `bindings`: `ContinuousBinding` and `bindSurfaceValue`, the DOM-free binding of a widget to a
   continuous field.
