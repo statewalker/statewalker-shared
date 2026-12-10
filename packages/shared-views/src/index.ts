@@ -20,11 +20,13 @@ export {
   type WriteAck,
 } from "./a2ui/index.js";
 export {
+  type AccessPolicy,
   type FieldWrite,
   type HubEvent,
   type Outcome,
   type Refusal,
   ViewHub,
+  type ViewHubOptions,
 } from "./hub/index.js";
 export {
   Action,
