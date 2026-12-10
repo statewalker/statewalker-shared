@@ -86,4 +86,67 @@ export class ViewObject extends BaseClass {
   value<T = unknown>(field: string): T {
     return this.fields[field]?.value as T;
   }
+
+  /** The object as plain JSON: its own values, each field (its value too: drafts are kept) and
+   * each action as plain JSON. */
+  override toJSON(): Record<string, unknown> {
+    const json = super.toJSON();
+    json.fields = Object.fromEntries(Object.entries(this.fields).map(([k, f]) => [k, f.toJSON()]));
+    json.actions = Object.fromEntries(
+      Object.entries(this.actions).map(([k, a]) => [k, a.toJSON()]),
+    );
+    return json;
+  }
+
+  /** Assigns what `toJSON` gave (a restore), and notifies once. Each field and action in `json`
+   * updates the object's own one of that name, or is added; the object's fields and actions that
+   * `json` does not name keep their values (an object created by a newer view type keeps the
+   * defaults of what it added). */
+  override fromJSON(json: Record<string, unknown>): this {
+    const { fields, actions, ...rest } = json;
+    const self = this as unknown as Record<string, unknown>;
+    for (const [key, value] of Object.entries(rest)) {
+      if (UNSAFE_KEYS.has(key) || key.startsWith("_") || typeof self[key] === "function") continue;
+      self[key] = value;
+    }
+    for (const [name, f] of entries(fields)) {
+      const field = Object.hasOwn(this.fields, name) ? this.fields[name] : undefined;
+      this.fields[name] = assign(field ?? new Field(), f, name);
+    }
+    for (const [name, a] of entries(actions)) {
+      const action = Object.hasOwn(this.actions, name) ? this.actions[name] : undefined;
+      this.actions[name] = assign(action ?? new Action(), a, name);
+    }
+    this.notify();
+    return this;
+  }
+}
+
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+const isPlain = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The plain-object entries of a JSON map (none when it is not one), unsafe keys left out. */
+function entries(map: unknown): [string, Record<string, unknown>][] {
+  if (!isPlain(map)) return [];
+  return Object.entries(map).filter(
+    (e): e is [string, Record<string, unknown>] => !UNSAFE_KEYS.has(e[0]) && isPlain(e[1]),
+  );
+}
+
+/** `target` with the values of `json` (its own keys only, without notifying), named `name`. */
+function assign<T extends Field | Action>(
+  target: T,
+  json: Record<string, unknown>,
+  name: string,
+): T {
+  const self = target as unknown as Record<string, unknown>;
+  for (const [key, value] of Object.entries(json)) {
+    if (!Object.hasOwn(self, key) || key.startsWith("_") || typeof self[key] === "function")
+      continue;
+    self[key] = value;
+  }
+  target.name = name;
+  return target;
 }

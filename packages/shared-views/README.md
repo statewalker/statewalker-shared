@@ -64,8 +64,8 @@ const outcome = await client.write("form", "/name", "Zurich");
   `setData` without a base is refused `stale`; the app's own writes (`hub.write` without a base)
   are not checked. An app write derived from a subscriber's write names it as its `cause`
   (`{ by, session }`, both on the field `HubEvent`), and counts as that writer's own change. The
-  hub remembers the last 1000 changes per object; an older base is refused
-  `stale`, conservatively.
+  hub's change log (see "Restart and reconnect") remembers who made each change; a base older
+  than the log is refused `stale`, conservatively.
 - **Drafts**: the last writer wins. A draft holds what is being
   typed, so only the kind of value is checked: the schema's type, any text for a scalar field
   (`48.` in a number field), or null. Ranges, lengths and required properties wait for a submit.
@@ -82,8 +82,8 @@ const outcome = await client.write("form", "/name", "Zurich");
 - On a continuous path the client stub keeps one write in flight: a newer write waits behind it
   and goes out when its answer arrives, and a write that replaces the waiting one resolves it at
   once as `{ accepted: true, seq: 0, coalesced: true }` (never sent).
-- Within one hub's lifetime, a re-sent call id of a writer session is answered `duplicate` and not
-  applied again.
+- A re-sent call id of a writer session at or below its last applied one is answered `duplicate`
+  and not applied again, while that write is in the change log (also across a restart).
 
 ## Actions
 
@@ -118,6 +118,43 @@ await hub.run({ id: "form", action: "submit", by: "app" }); // → Outcome
 - `ui.textField` turns a field's schema into A2UI `checks` (`required`, `numeric(min, max)`,
   `length(min, max)`) and a variant (`number`, `longText`): people's renderers show them, agents
   read them as the field's schema.
+
+## Restart and reconnect
+
+```ts
+const text = hub.serialize();                        // one JSON string
+const hub2 = ViewHub.restore(text, viewTypes, { access });
+handleActions(hub2);                                 // handlers are code: bind them again
+client.connect(newPort);                             // hello with its surfaces, then re-sends
+```
+
+- The snapshot holds every object (its fields' values, drafts included, its actions, data and
+  version), the hub's sequence and its change log. `restore` creates each object with its view
+  type's `create(id)` and assigns the snapshot with `ViewObject.fromJSON` (fields and actions the
+  snapshot does not name keep the defaults `create` gave them); an object whose type is not in
+  `types` restores as a plain `ViewObject` with its fields and actions, served with the generic
+  form. Action handlers and the access policy are not in the snapshot.
+- **The change log** keeps the hub's last changes, 15 minutes or 1000 entries, whichever is
+  reached first (by `Date.now`: fake timers in tests). It serves the stale check (who changed the
+  object since a base; a base older than the oldest kept entry is refused `stale`) and duplicate
+  re-sends (a writer session's last applied write id). An evicted write no longer deduplicates: a
+  re-send after it is applied again.
+- **Reconnect.** `client.connect(port)` again (a new port) keeps the client's surfaces and says
+  `hello` with them as `knownSurfaces`. The server stub resumes each one still there and visible
+  with `updateComponents` and `updateDataModel` `/` (never `createSurface` again: web_core refuses
+  a surface id it already has), sends `deleteSurface` for each one gone or now hidden, and creates
+  the new ones. The client then re-sends its writes still waiting for an answer with their
+  original call ids: one the hub already applied is answered `duplicate`, one it never received is
+  applied once. Runs still waiting for their outcome are not re-sent (runs are not idempotent):
+  each settles at once as `{ accepted: false, interrupted: true, detail }` (client-side only,
+  never on the wire), its `running` status is dropped, and the action may or may not have run. A
+  surface's profile (its policies) is the one sent when it was created.
+- **Snapshot format, migration and rollback.** The snapshot is a new storage format:
+  `{ format: "statewalker.shared-views.hub", formatVersion: 1, seq, objects, log }`. Restoring
+  another format, an unknown format version or a malformed snapshot throws a clear error
+  (`hub snapshot: unknown format version 2 (this hub reads version 1)`) and builds nothing. No
+  earlier format exists, so no migration is needed. Rollback means discarding the snapshot: the
+  app's publishers rebuild the UI, and subscribers reconnect as late subscribers.
 
 ## Reading surfaces without a renderer
 

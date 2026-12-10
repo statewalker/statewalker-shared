@@ -1,7 +1,10 @@
 // The server stub: serves a hub's objects to one connection as A2UI surfaces, one per object,
 // through each object's view type's form (or the generic form).
 //
-//   hello            → every published object the client sees (`hub.canSee`) opened
+//   hello            → every published object the client sees (`hub.canSee`) opened; a surface
+//                      its `knownSurfaces` names is resumed instead (updateComponents ·
+//                      updateDataModel "/", never createSurface again), or deleted when its
+//                      object is gone or hidden
 //   hub "published"  → createSurface (with the profile) · updateComponents · updateDataModel "/"
 //   hub "field"      → updateDataModel at the field's path, then at /meta/version; or, when the
 //                      change hides the object from this client, deleteSurface (and when it
@@ -72,7 +75,9 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
   const formOf = (object: ViewObject): A2uiForm =>
     hub.types[object.type]?.a2ui ?? genericFormFor(object);
 
-  const open = (object: ViewObject) => {
+  /** Sends the surface of `object`; `resume`: the client already has it (it said so in its
+   * `hello`), so only its components and its whole data model are sent. */
+  const open = (object: ViewObject, resume = false) => {
     const form = formOf(object);
     const surfaceId = object.id;
     shown.add(surfaceId);
@@ -82,14 +87,16 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
         .filter(([, field]) => !writable(field))
         .map(([path]) => path),
     );
-    send({
-      version,
-      createSurface: {
-        surfaceId,
-        catalogId: options.catalogId ?? VIEWS_CATALOG_ID,
-        metadata: surfaceMetadata(form, object, writable),
-      },
-    });
+    if (!resume) {
+      send({
+        version,
+        createSurface: {
+          surfaceId,
+          catalogId: options.catalogId ?? VIEWS_CATALOG_ID,
+          metadata: surfaceMetadata(form, object, writable),
+        },
+      });
+    }
     const components = markReadOnly(form.components(object), readOnly);
     send({ version, updateComponents: { surfaceId, components } });
     let model = surfaceDataModel(form, object);
@@ -238,8 +245,20 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     if ("hello" in frame) {
       clientId = frame.hello.clientId;
       offHub?.();
-      for (const surfaceId of [...shown]) close(surfaceId);
-      for (const object of hub.list()) if (hub.canSee(clientId, object)) open(object);
+      // The client's surfaces are what it says it has, not what this connection sent before.
+      const known = new Set(
+        Array.isArray(frame.hello.knownSurfaces)
+          ? frame.hello.knownSurfaces.filter((id) => typeof id === "string")
+          : [],
+      );
+      shown.clear();
+      runs.clear();
+      for (const object of hub.list()) {
+        if (hub.canSee(clientId, object)) open(object, known.has(object.id));
+      }
+      for (const surfaceId of known) {
+        if (!shown.has(surfaceId)) send({ version, deleteSurface: { surfaceId } });
+      }
       offHub = hub.subscribe(onEvent);
     }
   });
