@@ -46,6 +46,18 @@ The authority over a set of published view objects: it publishes and removes the
 write and action, orders them, broadcasts the result and sends a refusal only to its writer.
 _Avoid_: store, server, registry (for the authority)
 
+**Snapshot**:
+A hub as one JSON string (`hub.serialize()`): its view objects with their drafts, its sequence and
+its change log, under a format version. Restoring it rebuilds the objects with the app's view
+types; subscribers reconnect as late subscribers.
+_Avoid_: dump, backup, state file
+
+**Change log**:
+The hub's bounded record of its last changes (15 minutes or 1000 entries, whichever is reached
+first), kept in the snapshot: who changed which object, for the stale check, and each writer
+session's last write id, for duplicate re-sends. A base older than the log is refused `stale`.
+_Avoid_: history, journal, write-id map
+
 **Stub**:
 What carries a hub's view objects over a transport: the server stub serves them as A2UI surfaces,
 the client stub turns a subscriber's edits and actions into the profile's writes.

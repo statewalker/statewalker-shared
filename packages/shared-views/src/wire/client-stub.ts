@@ -64,9 +64,11 @@ export type WriteOutcome =
   | ({ accepted: true; coalesced?: true } & WriteAck)
   | { accepted: false; refusal: Refusal; detail: string };
 
-/** A run's outcome: accepted as the hub's change `seq` (its last once the handler was done), or
- * refused. */
-export type RunOutcome = WriteOutcome;
+/** A run's outcome: accepted as the hub's change `seq` (its last once the handler was done),
+ * refused, or `interrupted`: the client reconnected before its outcome arrived, so the action may
+ * or may not have run (client-side only, never on the wire; a run is not re-sent, since runs are
+ * not idempotent). */
+export type RunOutcome = WriteOutcome | { accepted: false; interrupted: true; detail: string };
 
 /** An A2UI event to run on a surface, as a button or a menu item sends it. */
 export interface ActionEvent {
@@ -147,7 +149,10 @@ export class ClientStub {
     this.session = options.session ?? Math.random().toString(36).slice(2, 10);
   }
 
-  /** Connects over `port` (leaving any earlier one) and says `hello`. */
+  /** Connects over `port` (leaving any earlier one) and says `hello` with the surfaces it has,
+   * which it keeps: the server resumes them (or deletes the ones that are gone or hidden). Then
+   * re-sends its writes still waiting for their answer, with their original call ids, so a write
+   * the server already applied is answered `duplicate`, not applied again. */
   connect(port: Port): this {
     this.close();
     this.port = port;
@@ -159,6 +164,8 @@ export class ClientStub {
         supportedCatalogIds: [...this.supportedCatalogIds],
       },
     });
+    for (const p of [...this.pending]) if (p.callId !== undefined) this.sendCall(p);
+    this.interruptRuns();
     return this;
   }
 
@@ -292,6 +299,19 @@ export class ClientStub {
     return this.frames.add(({ direction, frame }) => listener(direction, frame));
   }
 
+  /** Settles every run still waiting for its outcome as `interrupted` (its outcome was lost with
+   * the connection) and drops its `running` layer. */
+  private interruptRuns(): void {
+    const runs = this.running;
+    this.running = [];
+    const detail = "connection lost before its outcome arrived: the action may or may not have run";
+    for (const run of runs) {
+      run.resolve({ accepted: false, interrupted: true, detail });
+      this.dataChanged(run.surfaceId);
+      this.changed(run.surfaceId, "action");
+    }
+  }
+
   /** Whether the surface's profile makes `path` a continuous field's path. */
   private isContinuous(surfaceId: string, path: string): boolean {
     const policies = this.surfaces.get(surfaceId)?.profile?.policies ?? {};
@@ -301,6 +321,12 @@ export class ClientStub {
 
   private sendWrite(p: Pending): void {
     p.callId = `${this.session}-${this.nextWrite++}`;
+    this.sendCall(p);
+  }
+
+  /** Sends a numbered write as `setData` under its call id. */
+  private sendCall(p: Pending): void {
+    if (p.callId === undefined) return;
     this.send({
       version: A2UI_VERSION,
       callAgentFunction: {
