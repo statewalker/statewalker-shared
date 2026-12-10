@@ -1,0 +1,64 @@
+{
+  "name": "@statewalker/shared-views-react",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A React renderer of shared-views surfaces on @a2ui/web_core, with a component registry apps extend.",
+  "bugs": {
+    "url": "https://github.com/statewalker/statewalker-shared/issues"
+  },
+  "homepage": "https://github.com/statewalker/statewalker-shared/tree/main/packages/shared-views-react#readme",
+  "author": {
+    "name": "Mikhail Kotelnikov",
+    "email": "mikhail.kotelnikov@gmail.com"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/statewalker/statewalker-shared.git",
+    "directory": "packages/shared-views-react"
+  },
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf dist",
+    "lint": "biome check --write .",
+    "format": "biome format --write ."
+  },
+  "dependencies": {
+    "@a2ui/web_core": "catalog:",
+    "@statewalker/shared-views": "workspace:^"
+  },
+  "peerDependencies": {
+    "react": "catalog:peers"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "happy-dom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "rimraf": "catalog:",
+    "tsdown": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "sideEffects": false
+}

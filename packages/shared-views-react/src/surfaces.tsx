@@ -1,0 +1,129 @@
+// The React entry points: every surface a client stub shows, or one of them.
+
+import { NodeResolver, type SurfaceModel } from "@a2ui/web_core";
+import type { ClientStub } from "@statewalker/shared-views";
+import { useEffect, useState } from "react";
+import { createRegistry } from "./components.js";
+import { SurfaceMirror } from "./mirror.js";
+import { RootNode, SurfaceCtx, useClientChanges, useOutcomes, useSignal } from "./node.js";
+import type { ComponentCatalog, ComponentRegistry } from "./registry.js";
+
+export interface RegistryOptions {
+  /** The components to render with (default: the basic ones). */
+  registry?: ComponentRegistry;
+  /** Components added over the registry's, by type (a catalog object). */
+  components?: ComponentCatalog;
+}
+
+/** A mirror of a client stub's surfaces in web_core, for as long as the calling component is
+ * mounted (undefined before its first effect). The registry and components are read once:
+ * register an app's components before rendering. */
+export function useSurfaceMirror(
+  client: ClientStub,
+  options: RegistryOptions = {},
+): SurfaceMirror | undefined {
+  const [registry] = useState(() =>
+    (options.registry ?? createRegistry()).extend(options.components),
+  );
+  const [mirror, setMirror] = useState<SurfaceMirror>();
+  useEffect(() => {
+    const m = new SurfaceMirror(client, registry);
+    setMirror(m);
+    return () => {
+      m.dispose();
+      setMirror(undefined);
+    };
+  }, [client, registry]);
+  return mirror;
+}
+
+/** The surfaces a mirror shows, re-rendered when one is created or deleted. */
+function useSurfaceIds(mirror: SurfaceMirror | undefined): string[] {
+  const [, setN] = useState(0);
+  useEffect(() => mirror?.onChange(() => setN((x) => x + 1)), [mirror]);
+  return mirror?.surfaceIds() ?? [];
+}
+
+export type ViewsSurfacesProps =
+  | (RegistryOptions & { client: ClientStub; mirror?: undefined })
+  | { mirror: SurfaceMirror; client?: undefined };
+
+/** Every surface a client stub shows, in arrival order: through a mirror of its own, or through
+ * the mirror given (whose owner disposes it). */
+export function ViewsSurfaces(props: ViewsSurfacesProps) {
+  return props.mirror ? (
+    <SurfaceList mirror={props.mirror} />
+  ) : (
+    <OwnMirror client={props.client} registry={props.registry} components={props.components} />
+  );
+}
+
+function OwnMirror({ client, ...options }: RegistryOptions & { client: ClientStub }) {
+  const mirror = useSurfaceMirror(client, options);
+  return mirror ? <SurfaceList mirror={mirror} /> : null;
+}
+
+function SurfaceList({ mirror }: { mirror: SurfaceMirror }) {
+  const ids = useSurfaceIds(mirror);
+  if (!ids.length) return <div className="sw-empty">No views yet</div>;
+  return (
+    <>
+      {ids.map((id) => (
+        <ViewsSurface key={id} mirror={mirror} surfaceId={id} />
+      ))}
+    </>
+  );
+}
+
+/** One surface of a mirror (nothing while the client stub does not show it). */
+export function ViewsSurface({ mirror, surfaceId }: { mirror: SurfaceMirror; surfaceId: string }) {
+  useSurfaceIds(mirror);
+  const surface = mirror.surface(surfaceId);
+  // a re-created surface is a new model: its tree starts afresh
+  return surface ? <SurfaceView key={modelKey(surface)} mirror={mirror} surface={surface} /> : null;
+}
+
+function SurfaceView({ mirror, surface }: { mirror: SurfaceMirror; surface: SurfaceModel }) {
+  const [resolver] = useState(() => new NodeResolver(surface));
+  useEffect(() => () => resolver.dispose(), [resolver]);
+  const root = useSignal(resolver.rootNode);
+  const { client, registry } = mirror;
+  return (
+    <SurfaceCtx.Provider value={{ mirror, client, surfaceId: surface.id, registry }}>
+      <section className="sw-surface" data-surface={surface.id}>
+        {root ? <RootNode node={root} /> : null}
+        <Refusal mirror={mirror} surfaceId={surface.id} />
+      </section>
+    </SurfaceCtx.Provider>
+  );
+}
+
+/** The last of this client's writes the server refused on a surface (only the writer learns of
+ * it), until a later write there is accepted or it is dismissed. */
+function Refusal({ mirror, surfaceId }: { mirror: SurfaceMirror; surfaceId: string }) {
+  useClientChanges(mirror.client, surfaceId);
+  useOutcomes(mirror, surfaceId);
+  const last = mirror.refusal(surfaceId);
+  const [dismissed, setDismissed] = useState<unknown>();
+  if (!last || dismissed === last) return null;
+  return (
+    <div className="sw-refusal" role="alert">
+      Write to {last.path} refused: {last.refusal}
+      {last.detail ? ` (${last.detail})` : ""}
+      <button type="button" onClick={() => setDismissed(last)}>
+        Dismiss
+      </button>
+    </div>
+  );
+}
+
+const keys = new WeakMap<SurfaceModel, number>();
+let nextKey = 1;
+function modelKey(surface: SurfaceModel): number {
+  let k = keys.get(surface);
+  if (k === undefined) {
+    k = nextKey++;
+    keys.set(surface, k);
+  }
+  return k;
+}

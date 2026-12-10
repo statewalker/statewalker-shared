@@ -22,8 +22,10 @@ packages/
   shared-registry      newRegistry: LIFO cleanup callbacks
   shared-slots         Slots bus, defineSlot / defineKeyedSlot
   shared-views         View objects served as A2UI surfaces (private until released)
+  shared-views-react   React renderer of those surfaces on @a2ui/web_core (private until released)
 
 shared-logger-pino --> shared-logger --> shared-adapters
+shared-views-react --> shared-views --> shared-baseclass
 (every other package has no @statewalker dependency)
 ```
 
@@ -39,6 +41,7 @@ shared-logger-pino --> shared-logger --> shared-adapters
 | [`@statewalker/shared-registry`](packages/shared-registry) | Register cleanup callbacks and run them in LIFO order. | [npm](https://www.npmjs.com/package/@statewalker/shared-registry) |
 | [`@statewalker/shared-slots`](packages/shared-slots) | Typed pub/sub slots (plain and keyed) for extension points. | [npm](https://www.npmjs.com/package/@statewalker/shared-slots) |
 | [`@statewalker/shared-views`](packages/shared-views) | View objects an app publishes, served to every subscriber as A2UI surfaces. | not released yet |
+| [`@statewalker/shared-views-react`](packages/shared-views-react) | A React renderer of shared-views surfaces on `@a2ui/web_core`, with a component registry apps extend. | not released yet |
 
 ## How to run it
 
