@@ -21,6 +21,7 @@ packages/
   shared-logger-pino   pino-backed Logger
   shared-registry      newRegistry: LIFO cleanup callbacks
   shared-slots         Slots bus, defineSlot / defineKeyedSlot
+  shared-views         View objects served as A2UI surfaces (private until released)
 
 shared-logger-pino --> shared-logger --> shared-adapters
 (every other package has no @statewalker dependency)
@@ -37,6 +38,7 @@ shared-logger-pino --> shared-logger --> shared-adapters
 | [`@statewalker/shared-logger-pino`](packages/shared-logger-pino) | Pino-backed `Logger` implementation. | [npm](https://www.npmjs.com/package/@statewalker/shared-logger-pino) |
 | [`@statewalker/shared-registry`](packages/shared-registry) | Register cleanup callbacks and run them in LIFO order. | [npm](https://www.npmjs.com/package/@statewalker/shared-registry) |
 | [`@statewalker/shared-slots`](packages/shared-slots) | Typed pub/sub slots (plain and keyed) for extension points. | [npm](https://www.npmjs.com/package/@statewalker/shared-slots) |
+| [`@statewalker/shared-views`](packages/shared-views) | View objects an app publishes, served to every subscriber as A2UI surfaces. | not released yet |
 
 ## How to run it
 
