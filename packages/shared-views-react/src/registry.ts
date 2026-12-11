@@ -6,7 +6,7 @@
 import type { Catalog, ComponentApi, ComponentNode, FunctionImplementation } from "@a2ui/web_core";
 import type { ClientStub, WriteOutcome } from "@statewalker/shared-views";
 import type { ComponentType } from "react";
-import { BASIC_COMPONENTS, type ComponentSchema, viewsCatalog } from "./catalog.js";
+import { BASIC_COMPONENT_TYPES, type ComponentSchema, viewsCatalog } from "./catalog.js";
 
 /** What a registered component gets. */
 export interface ComponentProps {
@@ -29,37 +29,37 @@ export interface ComponentProps {
   write(prop: string, value: unknown): Promise<WriteOutcome> | undefined;
 }
 
-export type ViewComponent = ComponentType<ComponentProps>;
+export type ComponentRenderer = ComponentType<ComponentProps>;
 
 /** A registered type: its React component, and, for a type outside A2UI's basic catalog, its
  * JSON schema (web_core resolves the bindings the schema declares; without one, the type renders
  * the fallback). */
 export interface ComponentEntry {
-  render: ViewComponent;
+  render: ComponentRenderer;
   schema?: ComponentSchema;
 }
 
 /** Components by type: a component alone, or with its schema. */
-export type ComponentCatalog = Readonly<Record<string, ViewComponent | ComponentEntry>>;
+export type ComponentMap = Readonly<Record<string, ComponentRenderer | ComponentEntry>>;
 
-const entryOf = (v: ViewComponent | ComponentEntry): ComponentEntry =>
-  typeof v === "object" && v !== null && "render" in v ? v : { render: v as ViewComponent };
+const entryOf = (v: ComponentRenderer | ComponentEntry): ComponentEntry =>
+  typeof v === "object" && v !== null && "render" in v ? v : { render: v as ComponentRenderer };
 
 export class ComponentRegistry {
   private readonly entries = new Map<string, ComponentEntry>();
 
-  constructor(catalog: ComponentCatalog = {}) {
+  constructor(catalog: ComponentMap = {}) {
     this.register(catalog);
   }
 
   /** Registers (or replaces) the component of a type. */
-  registerComponent(type: string, render: ViewComponent, schema?: ComponentSchema): this {
+  registerComponent(type: string, render: ComponentRenderer, schema?: ComponentSchema): this {
     this.entries.set(type, schema ? { render, schema } : { render });
     return this;
   }
 
   /** Registers every component of a catalog object. */
-  register(catalog: ComponentCatalog): this {
+  register(catalog: ComponentMap): this {
     for (const [type, value] of Object.entries(catalog)) {
       const { render, schema } = entryOf(value);
       this.registerComponent(type, render, schema);
@@ -68,7 +68,7 @@ export class ComponentRegistry {
   }
 
   /** The component of a type (undefined: none registered). */
-  get(type: string): ViewComponent | undefined {
+  get(type: string): ComponentRenderer | undefined {
     return this.entries.get(type)?.render;
   }
 
@@ -77,7 +77,7 @@ export class ComponentRegistry {
   }
 
   /** A registry with these components and `extra` over them. */
-  extend(extra: ComponentCatalog = {}): ComponentRegistry {
+  extend(extra: ComponentMap = {}): ComponentRegistry {
     return new ComponentRegistry(Object.fromEntries(this.entries)).register(extra);
   }
 
@@ -86,7 +86,8 @@ export class ComponentRegistry {
   catalog(functions: readonly FunctionImplementation[] = []): Catalog<ComponentApi> {
     const schemas: Record<string, ComponentSchema> = {};
     for (const [type, { schema }] of this.entries) {
-      if (schema && !(BASIC_COMPONENTS as readonly string[]).includes(type)) schemas[type] = schema;
+      if (schema && !(BASIC_COMPONENT_TYPES as readonly string[]).includes(type))
+        schemas[type] = schema;
     }
     return viewsCatalog(schemas, undefined, functions);
   }

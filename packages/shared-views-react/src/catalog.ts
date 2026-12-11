@@ -7,7 +7,7 @@ import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { VIEWS_CATALOG_ID } from "@statewalker/shared-views";
 
 /** The basic-catalog components the renderer draws itself. */
-export const BASIC_COMPONENTS = [
+export const BASIC_COMPONENT_TYPES = [
   "Text",
   "Column",
   "Row",
@@ -44,7 +44,7 @@ export function viewsCatalog(
 ): Catalog<ComponentApi> {
   const basic = basicCatalog as unknown as Catalog<ComponentApi>;
   const types = Object.keys(extra).filter(
-    (type) => !(BASIC_COMPONENTS as readonly string[]).includes(type),
+    (type) => !(BASIC_COMPONENT_TYPES as readonly string[]).includes(type),
   );
   const custom = types.length
     ? Catalog.fromJson({
@@ -57,7 +57,7 @@ export function viewsCatalog(
   return basic.derive({
     catalogId,
     components: [
-      ...BASIC_COMPONENTS,
+      ...BASIC_COMPONENT_TYPES,
       ...types.map((type) => custom?.components.get(type) as ComponentApi),
     ],
     functions: [...basicFunctions, ...functions],

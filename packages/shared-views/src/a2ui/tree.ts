@@ -3,14 +3,14 @@
 // kept), a Button's action as its event and resolved context, and each component's `checks`
 // evaluated as web_core evaluates the basic catalog's `required`, `numeric` and `length`.
 
-import type { Json } from "../objects/view-object.js";
+import type { JsonObject } from "../objects/view-object.js";
 import { getPath } from "./paths.js";
 import { type A2uiComponent, PROFILE_KEY } from "./profile.js";
 
 /** What a surface is resolved from: its components (one has the id `root`) and its data model. */
 export interface SurfaceContent {
   readonly components: readonly A2uiComponent[];
-  readonly dataModel: Json;
+  readonly dataModel: JsonObject;
 }
 
 /** A component's check, evaluated. */
@@ -18,7 +18,7 @@ export interface CheckResult {
   /** The check function (`required`, `numeric`, `length`). */
   call: string;
   /** Its args, resolved. */
-  args: Json;
+  args: JsonObject;
   /** Whether the value passes; undefined for a check this resolver does not know. */
   valid: boolean | undefined;
   /** The component's message for a failure. */
@@ -32,20 +32,20 @@ export interface SurfaceNode {
   component: string;
   /** Its props, bindings and function calls resolved (`child`, `children`, `action`, `checks`
    * and `metadata` aside). */
-  props: Json;
+  props: JsonObject;
   /** Prop → the data path it is bound to (where a TextField's `value` is written). */
   paths: Record<string, string>;
   /** The component's `metadata.extensions.sw_views` (such as a notice's `tone`). */
-  hints: Json;
+  hints: JsonObject;
   /** A Button's action: its event name and its context, resolved. */
-  action?: { name: string; context: Json };
+  action?: { name: string; context: JsonObject };
   checks: CheckResult[];
   /** The messages of the checks that fail. */
   problems: string[];
   children: SurfaceNode[];
 }
 
-const isObject = (v: unknown): v is Json =>
+const isObject = (v: unknown): v is JsonObject =>
   v !== null && typeof v === "object" && !Array.isArray(v);
 
 /** The path of a data binding (`{"@path": …}` or `{path: …}`), if `v` is one. */
@@ -67,7 +67,7 @@ const numberOf = (v: unknown): number => Number(v);
 
 /** Whether `args.value` passes a check of the basic catalog, as web_core 1.0 evaluates it;
  * undefined for a check this resolver does not know. */
-export function evaluateCheck(call: string, args: Json): boolean | undefined {
+export function evaluateCheck(call: string, args: JsonObject): boolean | undefined {
   const { value } = args;
   const min = typeof args.min === "number" ? args.min : undefined;
   const max = typeof args.max === "number" ? args.max : undefined;
@@ -94,7 +94,7 @@ export function evaluateCheck(call: string, args: Json): boolean | undefined {
 }
 
 /** `formatString`: each `${/path}` replaced by the value there ("" when absent). */
-function formatString(template: string, model: Json): string {
+function formatString(template: string, model: JsonObject): string {
   return template.replace(/\$\{([^}]*)\}/g, (_, path: string) => {
     const v = getPath(model, path.trim());
     return v === undefined || v === null
@@ -107,12 +107,12 @@ function formatString(template: string, model: Json): string {
 
 /** A dynamic value resolved against the data model: bindings read, `formatString` and the
  * checks evaluated, other function calls left as they are. */
-function resolveValue(v: unknown, model: Json): unknown {
+function resolveValue(v: unknown, model: JsonObject): unknown {
   const path = bindingPath(v);
   if (path !== undefined) return getPath(model, path);
   const call = callName(v);
   if (call !== undefined) {
-    const args = resolveValue((v as Json).args ?? {}, model) as Json;
+    const args = resolveValue((v as JsonObject).args ?? {}, model) as JsonObject;
     if (call === "formatString" && typeof args.value === "string") {
       return formatString(args.value, model);
     }
@@ -124,13 +124,13 @@ function resolveValue(v: unknown, model: Json): unknown {
   return v;
 }
 
-function checksOf(raw: unknown, model: Json): CheckResult[] {
+function checksOf(raw: unknown, model: JsonObject): CheckResult[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((check) => {
     if (!isObject(check)) return [];
     const call = callName(check.condition);
     if (call === undefined) return [];
-    const args = resolveValue((check.condition as Json).args ?? {}, model) as Json;
+    const args = resolveValue((check.condition as JsonObject).args ?? {}, model) as JsonObject;
     const message = typeof check.message === "string" ? check.message : `${call} failed`;
     return [{ call, args, valid: evaluateCheck(call, args), message }];
   });
@@ -156,7 +156,7 @@ export function resolveSurface(surface: SurfaceContent): SurfaceNode | undefined
       metadata,
       ...rest
     } = component;
-    const props: Json = {};
+    const props: JsonObject = {};
     const paths: Record<string, string> = {};
     for (const [key, value] of Object.entries(rest)) {
       const path = bindingPath(value);
@@ -180,7 +180,10 @@ export function resolveSurface(surface: SurfaceContent): SurfaceNode | undefined
       hints: isObject(hints) ? hints : {},
       ...(event && typeof event.name === "string"
         ? {
-            action: { name: event.name, context: resolveValue(event.context ?? {}, model) as Json },
+            action: {
+              name: event.name,
+              context: resolveValue(event.context ?? {}, model) as JsonObject,
+            },
           }
         : {}),
       checks: results,

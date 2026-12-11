@@ -2,7 +2,7 @@ import { BaseClass } from "@statewalker/shared-baseclass";
 import type { FieldSchema } from "./schema.js";
 
 /** A plain JSON object. */
-export type Json = Record<string, unknown>;
+export type JsonObject = Record<string, unknown>;
 
 /**
  * How a field settles concurrent writes (the hub enforces it):
@@ -46,7 +46,7 @@ export class ViewObject extends BaseClass {
   version = 0;
   title = "";
   /** Data to show (read-only for subscribers). */
-  data: Json = {};
+  data: JsonObject = {};
   fields: Record<string, Field> = {};
   actions: Record<string, Action> = {};
 

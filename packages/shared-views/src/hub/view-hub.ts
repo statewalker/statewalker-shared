@@ -1,9 +1,9 @@
 import { continuousProblem, draftProblem, submitProblem } from "../objects/schema.js";
-import { type Field, type Json, ViewObject } from "../objects/view-object.js";
+import { type Field, type JsonObject, ViewObject } from "../objects/view-object.js";
 import type { ViewTypes } from "../objects/view-type.js";
 
 /** A change of the hub, numbered by its one sequence. */
-export type HubEvent =
+export type ViewHubEvent =
   | { seq: number; kind: "published"; id: string }
   | {
       seq: number;
@@ -18,7 +18,7 @@ export type HubEvent =
   | { seq: number; kind: "removed"; id: string };
 
 /** Why a write was refused (the profile's refusal codes):
- * - `gone`: no such object (or one its writer may not see);
+ * - `gone`: no such object (or one its writer may not see), or no such action;
  * - `not-writable`: no such field (or one its writer may not write);
  * - `invalid`: the value does not fit the field's schema;
  * - `stale`: changed by someone else since the version its writer saw (versioned fields and
@@ -70,7 +70,7 @@ export interface ActionRun {
    * object after it. Without one (the app's own runs), not checked. */
   base?: number;
   /** What the action event carried besides its base. */
-  input?: Json;
+  input?: JsonObject;
   /** A subscriber's run: a submit needs a `base`, or it is refused `stale` (once access, the
    * action, its enabling and its handler are checked). */
   requireBase?: boolean;
@@ -80,7 +80,7 @@ export interface ActionRun {
 export interface ActionContext {
   hub: ViewHub;
   object: ViewObject;
-  input: Json;
+  input: JsonObject;
   by: string;
 }
 
@@ -124,7 +124,7 @@ interface Snapshot {
   format: string;
   formatVersion: number;
   seq: number;
-  objects: Json[];
+  objects: JsonObject[];
   log: { floor: number; entries: LogEntry[] };
 }
 
@@ -156,8 +156,8 @@ export class ViewHub {
   /** The number of the last change. */
   seq = 0;
   private readonly objects = new Map<string, ViewObject>();
-  private readonly listeners = new Set<(event: HubEvent) => void>();
-  private readonly queue: HubEvent[] = [];
+  private readonly listeners = new Set<(event: ViewHubEvent) => void>();
+  private readonly queue: ViewHubEvent[] = [];
   /** The change log, oldest first: every change after `floor`, bounded by
    * `CHANGE_LOG_MAX_ENTRIES` and `CHANGE_LOG_MAX_AGE_MS`. It serves the stale check and duplicate
    * re-sends, and is kept in the snapshot. */
@@ -203,7 +203,7 @@ export class ViewHub {
   }
 
   /** Receives every change from now on, in sequence order; returns the unsubscriber. */
-  subscribe(listener: (event: HubEvent) => void): () => void {
+  subscribe(listener: (event: ViewHubEvent) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -443,7 +443,7 @@ export class ViewHub {
   /** Delivers events in sequence order, also when a listener changes the hub while handling one.
    * A throwing listener stops no other: once the queue is empty, its error is rethrown (an
    * `AggregateError` when several threw). */
-  private emit(event: HubEvent): void {
+  private emit(event: ViewHubEvent): void {
     this.queue.push(event);
     if (this.draining) return;
     this.draining = true;

@@ -1,7 +1,7 @@
 // How a view object renders as an A2UI surface: its view type's declared form, or the generic
 // fallback form of an object with no declared type.
 
-import type { Json, ViewObject } from "../objects/view-object.js";
+import type { JsonObject, ViewObject } from "../objects/view-object.js";
 import { escapeKey, pathParts, setPath } from "./paths.js";
 import {
   type A2uiComponent,
@@ -20,15 +20,15 @@ export interface A2uiForm<T extends ViewObject = ViewObject> {
    * writable (whole values). */
   fields: Readonly<Record<string, string>>;
   /** Read-only data for the components to bind to (beside the fields and `/meta`). */
-  data?(object: T): Json;
+  data?(object: T): JsonObject;
   /** A2UI event name → action name (by default an event runs the action of its name). */
   events?: Readonly<Record<string, string>>;
 }
 
 /** The surface's data model: the read-only data, each field at its path, the version at
  * `/meta/version`. */
-export function surfaceDataModel<T extends ViewObject>(form: A2uiForm<T>, object: T): Json {
-  let model: Json = structuredClone(form.data?.(object) ?? {});
+export function surfaceDataModel<T extends ViewObject>(form: A2uiForm<T>, object: T): JsonObject {
+  let model: JsonObject = structuredClone(form.data?.(object) ?? {});
   for (const [path, field] of Object.entries(form.fields)) {
     model = setPath(model, path, object.fields[field]?.value ?? null);
   }

@@ -65,7 +65,7 @@ const outcome = await client.write("form", "/name", "Zurich");
   changed the object after it. The writer's own earlier writes never make it stale. A versioned
   `setData` without a base is refused `stale`; the app's own writes (`hub.write` without a base)
   are not checked. An app write derived from a subscriber's write names it as its `cause`
-  (`{ by, session }`, both on the field `HubEvent`), and counts as that writer's own change. The
+  (`{ by, session }`, both on the `field` event of `ViewHubEvent`), and counts as that writer's own change. The
   hub's change log (see "Restart and reconnect") remembers who made each change; a base older
   than the log is refused `stale`, conservatively.
 - **Drafts**: the last writer wins. A draft holds what is being

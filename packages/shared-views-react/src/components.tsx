@@ -2,10 +2,10 @@
 // ChoicePicker, CheckBox and Button, rendered from A2UI 1.0's basic catalog.
 
 import { ResolvedBinding } from "@a2ui/web_core";
-import { type ActionStatus, actionStatusPath, type Json } from "@statewalker/shared-views";
+import { type ActionStatus, actionStatusPath, type JsonObject } from "@statewalker/shared-views";
 import { createElement, Fragment, type ReactNode, useContext, useId } from "react";
 import { A2uiNode, childNodes, SurfaceCtx, useClientChanges, useOutcomes } from "./node.js";
-import { type ComponentCatalog, type ComponentProps, ComponentRegistry } from "./registry.js";
+import { type ComponentMap, type ComponentProps, ComponentRegistry } from "./registry.js";
 
 const str = (v: unknown) =>
   v === undefined || v === null ? "" : typeof v === "string" ? v : String(v);
@@ -79,7 +79,7 @@ function TextField({ props, write, pathOf, client, surfaceId, readOnly }: Compon
   );
 }
 
-const getAt = (model: Json, path: string): unknown =>
+const getAt = (model: JsonObject, path: string): unknown =>
   path
     .split("/")
     .slice(1)
@@ -198,7 +198,7 @@ function CheckBox({ props, write, pathOf, client, surfaceId, readOnly }: Compone
 }
 
 /** The basic components by type. */
-export const basicComponents: ComponentCatalog = {
+export const basicComponents: ComponentMap = {
   Text,
   TextField,
   Button,
@@ -214,6 +214,6 @@ export const basicComponents: ComponentCatalog = {
 };
 
 /** A registry with the basic components and `extra` over them. */
-export function createRegistry(extra: ComponentCatalog = {}): ComponentRegistry {
+export function createRegistry(extra: ComponentMap = {}): ComponentRegistry {
   return new ComponentRegistry(basicComponents).register(extra);
 }

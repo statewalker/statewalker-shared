@@ -5,8 +5,8 @@
 import type { FieldSchema } from "../objects/schema.js";
 import {
   type A2uiComponent,
-  type Binding,
   bind,
+  type DataBinding,
   type FunctionCall,
   PROFILE_KEY,
   VERSION_PATH,
@@ -39,7 +39,7 @@ export const ui = {
     c(columnId, "Column", { children: children.map(id) }),
   row: (rowId: string, children: string[]) => c(rowId, "Row", { children: children.map(id) }),
   /** Text is Markdown in A2UI 1.0 (headings with `##`). */
-  text: (textId: string, text: string | Binding | FunctionCall, props: Props = {}) =>
+  text: (textId: string, text: string | DataBinding | FunctionCall, props: Props = {}) =>
     c(textId, "Text", { text, ...props }),
   /** A caption renderers show as a notice line (an error tone in the component's metadata). */
   notice: (noticeId: string, path: string) =>
