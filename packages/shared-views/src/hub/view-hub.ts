@@ -18,7 +18,7 @@ export type ViewHubEvent =
   | { seq: number; kind: "removed"; id: string };
 
 /** Why a write was refused (the profile's refusal codes):
- * - `gone`: no such object (or one its writer may not see);
+ * - `gone`: no such object (or one its writer may not see), or no such action;
  * - `not-writable`: no such field (or one its writer may not write);
  * - `invalid`: the value does not fit the field's schema;
  * - `stale`: changed by someone else since the version its writer saw (versioned fields and

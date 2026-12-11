@@ -57,7 +57,7 @@ authority)
 Why the view hub did not apply a write or run an action, sent only to its writer as the outcome's
 code: `stale` (changed by someone else since the version its writer saw, or a base older than the
 change log), `invalid` (the value does not fit the field's schema), `not-writable` (no such field,
-or one its writer may not write), `gone` (no such object, or one its writer may not see),
+or one its writer may not write), `gone` (no such object, one its writer may not see, or no such action),
 `disabled` (the action is not enabled) or `unhandled` (no handler runs the action).
 _Avoid_: error, rejection (for the answer)
 
