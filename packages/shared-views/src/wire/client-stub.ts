@@ -32,7 +32,7 @@ import {
   type WriteAck,
 } from "../a2ui/profile.js";
 import type { Refusal } from "../hub/view-hub.js";
-import type { FieldPolicy, Json } from "../objects/view-object.js";
+import type { FieldPolicy, JsonObject } from "../objects/view-object.js";
 import { onFrames, type Port } from "./port.js";
 
 /** A surface as the client stub holds it. */
@@ -42,7 +42,7 @@ export interface ClientSurface {
   /** The components, in the order they first arrived. */
   readonly components: readonly A2uiComponent[];
   /** The data model as shown here: the server's, this client's pending writes over it. */
-  readonly dataModel: Json;
+  readonly dataModel: JsonObject;
   /** The profile from `createSurface.metadata.extensions.sw_views`. */
   readonly profile?: SurfaceProfile;
 }
@@ -76,7 +76,7 @@ export interface ActionEvent {
   name: string;
   /** The event's context, its bindings resolved; the profile's buttons put the object version
    * they were pressed on in it as `base`. */
-  context?: Json;
+  context?: JsonObject;
   /** The component that sent it (default: the event's name). */
   sourceComponentId?: string;
 }
@@ -97,9 +97,9 @@ interface Surface {
   catalogId: string;
   components: Map<string, A2uiComponent>;
   /** As the server last sent it. */
-  dataModel: Json;
+  dataModel: JsonObject;
   /** As shown: computed when read, dropped on every change. */
-  shown?: Json;
+  shown?: JsonObject;
   profile?: SurfaceProfile;
 }
 
@@ -194,13 +194,13 @@ export class ClientStub {
 
   /** A surface's data model as shown here: the server's, with this client's pending writes over
    * it (empty for an unknown surface). */
-  model(surfaceId: string): Json {
+  model(surfaceId: string): JsonObject {
     const s = this.surfaces.get(surfaceId);
     return s ? this.shown(surfaceId, s) : {};
   }
 
   /** A surface's data model as the server last sent it (empty for an unknown surface). */
-  serverModel(surfaceId: string): Json {
+  serverModel(surfaceId: string): JsonObject {
     return this.surfaces.get(surfaceId)?.dataModel ?? {};
   }
 
@@ -362,7 +362,7 @@ export class ClientStub {
 
   /** The surface's model as shown: the server's, each pending write laid over it in order, and
    * each run waiting for its outcome shown `running`. */
-  private shown(surfaceId: string, s: Surface): Json {
+  private shown(surfaceId: string, s: Surface): JsonObject {
     if (s.shown) return s.shown;
     let model = s.dataModel;
     const layers = this.pending.filter((p) => p.surfaceId === surfaceId);
@@ -462,7 +462,7 @@ export class ClientStub {
 
 /** `model` with `value` at `path`, as A2UI 1.0 updates it: the root path replaces the whole
  * model, a null (or absent) value deletes the key at the path. */
-function applyUpdate(model: Json, path: string, value: unknown): Json {
+function applyUpdate(model: JsonObject, path: string, value: unknown): JsonObject {
   const isRoot = path.split("/").every((p) => !p);
   if (isRoot) return setPath(model, "/", value);
   if (value === null || value === undefined) deletePath(model, path);

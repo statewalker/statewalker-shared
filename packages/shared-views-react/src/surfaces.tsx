@@ -8,13 +8,13 @@ import type { FileFunctions } from "./files.js";
 import { SurfaceMirror } from "./mirror.js";
 import { RootNode, SurfaceCtx, useClientChanges, useOutcomes, useSignal } from "./node.js";
 import { FilePreview, Transfers } from "./preview.js";
-import type { ComponentCatalog, ComponentRegistry } from "./registry.js";
+import type { ComponentMap, ComponentRegistry } from "./registry.js";
 
-export interface RegistryOptions {
+export interface SurfacesOptions {
   /** The components to render with (default: the basic ones). */
   registry?: ComponentRegistry;
   /** Components added over the registry's, by type (a catalog object). */
-  components?: ComponentCatalog;
+  components?: ComponentMap;
   /** The host's file functions, for the profile's openFile and uploadFile (read once). */
   files?: FileFunctions;
 }
@@ -24,7 +24,7 @@ export interface RegistryOptions {
  * register an app's components before rendering. */
 export function useSurfaceMirror(
   client: ClientStub,
-  options: RegistryOptions = {},
+  options: SurfacesOptions = {},
 ): SurfaceMirror | undefined {
   const [registry] = useState(() =>
     (options.registry ?? createRegistry()).extend(options.components),
@@ -56,7 +56,7 @@ function useSurfaceIds(mirror: SurfaceMirror | undefined): string[] {
 }
 
 export type ViewsSurfacesProps =
-  | (RegistryOptions & { client: ClientStub; mirror?: undefined })
+  | (SurfacesOptions & { client: ClientStub; mirror?: undefined })
   | { mirror: SurfaceMirror; client?: undefined };
 
 /** Every surface a client stub shows, in arrival order: through a mirror of its own, or through
@@ -74,7 +74,7 @@ export function ViewsSurfaces(props: ViewsSurfacesProps) {
   );
 }
 
-function OwnMirror({ client, ...options }: RegistryOptions & { client: ClientStub }) {
+function OwnMirror({ client, ...options }: SurfacesOptions & { client: ClientStub }) {
   const mirror = useSurfaceMirror(client, options);
   return mirror ? <SurfaceList mirror={mirror} /> : null;
 }

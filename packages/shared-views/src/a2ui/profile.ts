@@ -7,7 +7,7 @@
 //   client → server  hello (first) · callAgentFunction setData · action
 
 import type { Refusal } from "../hub/view-hub.js";
-import type { FieldPolicy, Json } from "../objects/view-object.js";
+import type { FieldPolicy, JsonObject } from "../objects/view-object.js";
 import { escapeKey } from "./paths.js";
 
 export const A2UI_VERSION = "1.0" as const;
@@ -62,16 +62,16 @@ export interface ActionProfile {
 }
 
 /** A data binding: the value at `path` in the surface's data model. */
-export interface Binding {
+export interface DataBinding {
   "@path": string;
 }
 
-export const bind = (path: string): Binding => ({ "@path": path });
+export const bind = (path: string): DataBinding => ({ "@path": path });
 
 /** A function call in a component's property (`formatString`, a check). */
 export interface FunctionCall {
   "@call": string;
-  args?: Json;
+  args?: JsonObject;
 }
 
 /** An A2UI 1.0 component. */
@@ -95,7 +95,7 @@ export type ServerFrame =
       createSurface: {
         surfaceId: string;
         catalogId: string;
-        metadata?: { extensions?: Json };
+        metadata?: { extensions?: JsonObject };
       };
     }
   | {
@@ -126,7 +126,7 @@ export interface CallAgentFunction {
   callAgentFunction: {
     surfaceId: string;
     functionCallId: string;
-    callFunction: { "@call": string; args?: Json };
+    callFunction: { "@call": string; args?: JsonObject };
   };
 }
 
@@ -139,8 +139,8 @@ export interface ActionFrame {
     surfaceId: string;
     sourceComponentId: string;
     timestamp: string;
-    context: Json;
-    metadata?: { extensions?: Json };
+    context: JsonObject;
+    metadata?: { extensions?: JsonObject };
   };
 }
 

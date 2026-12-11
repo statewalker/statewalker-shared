@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { type HubEvent, ViewHub, ViewObject } from "../src/index.js";
+import { ViewHub, type ViewHubEvent, ViewObject } from "../src/index.js";
 
 describe("ViewHub", () => {
   it("numbers publish and remove with one sequence; an object's version is its publish", () => {
     const hub = new ViewHub();
-    const events: HubEvent[] = [];
+    const events: ViewHubEvent[] = [];
     hub.subscribe((e) => events.push(e));
     const a = hub.publish(new ViewObject("a"));
     hub.publish(new ViewObject("b"));

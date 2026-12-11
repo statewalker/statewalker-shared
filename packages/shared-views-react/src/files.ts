@@ -5,7 +5,7 @@
 // pick passes before anything is uploaded.
 
 import { Catalog, type DataContext, type FunctionImplementation } from "@a2ui/web_core";
-import type { Json } from "@statewalker/shared-views";
+import type { JsonObject } from "@statewalker/shared-views";
 
 /** A file the host opened: its name, MIME type and bytes. */
 export interface OpenedFile {
@@ -31,7 +31,7 @@ export interface FileFunctions {
   openFile(request: { surfaceId: string; uri: string }): Promise<OpenedFile>;
   /** Stages one picked file; resolves what the draft holds for it (`{ upload, name, size, type }`
    * for the FSM engine). */
-  uploadFile(request: UploadRequest, content: Blob): Promise<Json>;
+  uploadFile(request: UploadRequest, content: Blob): Promise<JsonObject>;
   /** Lets the person pick files (default: the browser's file chooser). */
   pickFiles?(options: { accept?: string[]; multiple: boolean }): Promise<File[]>;
 }

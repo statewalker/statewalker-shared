@@ -108,7 +108,7 @@ const files: FileFunctions = {
   `surfaceId`, `hints` (`sw_views` metadata), `readOnly`, `pathOf(prop)`, `write(prop, value)`.
 - `A2uiNode`, `childNodes`, `Fallback`, `useSignal`, `useClientChanges`, `useOutcomes` — for an app's
   containers and widgets.
-- `viewsCatalog(extra)`, `bindable(schema)`, `BASIC_COMPONENTS` — the web_core catalog.
+- `viewsCatalog(extra)`, `bindable(schema)`, `BASIC_COMPONENT_TYPES` — the web_core catalog.
 
 ## Related
 

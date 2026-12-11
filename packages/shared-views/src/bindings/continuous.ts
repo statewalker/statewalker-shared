@@ -22,7 +22,7 @@
 import { getPath } from "../a2ui/paths.js";
 import type { ClientStub } from "../wire/client-stub.js";
 
-export interface ContinuousOptions<T> {
+export interface ContinuousBindingOptions<T> {
   /** Sends the user's value (to the hub). */
   write(value: T): void;
   /** Shows a value in the widget. */
@@ -54,7 +54,7 @@ export class ContinuousBinding<T> {
   private readonly equals: (a: T, b: T) => boolean;
   private readonly throttleMs: number;
 
-  constructor(options: ContinuousOptions<T>) {
+  constructor(options: ContinuousBindingOptions<T>) {
     this.writeValue = options.write;
     this.applyToWidget = options.apply;
     this.equals = options.equals ?? sameJson;
@@ -195,7 +195,7 @@ export class ContinuousBinding<T> {
   }
 }
 
-export type SurfaceBindingOptions<T> = Omit<ContinuousOptions<T>, "write">;
+export type SurfaceBindingOptions<T> = Omit<ContinuousBindingOptions<T>, "write">;
 
 export interface SurfaceBinding<T> {
   readonly binding: ContinuousBinding<T>;

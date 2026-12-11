@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { type HubEvent, ViewHub } from "../src/index.js";
+import { ViewHub, type ViewHubEvent } from "../src/index.js";
 import { Form } from "./fixtures/form.js";
 
 function started() {
   const hub = new ViewHub();
   const form = hub.publish(new Form("f"));
-  const events: HubEvent[] = [];
+  const events: ViewHubEvent[] = [];
   hub.subscribe((e) => events.push(e));
   return { hub, form, events };
 }

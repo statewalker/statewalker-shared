@@ -1,4 +1,4 @@
-export { BASIC_COMPONENTS, bindable, type ComponentSchema, viewsCatalog } from "./catalog.js";
+export { BASIC_COMPONENT_TYPES, bindable, type ComponentSchema, viewsCatalog } from "./catalog.js";
 export { basicComponents, createRegistry } from "./components.js";
 export {
   accepts,
@@ -33,14 +33,14 @@ export {
   Transfers,
 } from "./preview.js";
 export {
-  type ComponentCatalog,
   type ComponentEntry,
+  type ComponentMap,
   type ComponentProps,
   ComponentRegistry,
-  type ViewComponent,
+  type ComponentRenderer,
 } from "./registry.js";
 export {
-  type RegistryOptions,
+  type SurfacesOptions,
   useSurfaceMirror,
   ViewsSurface,
   ViewsSurfaces,

@@ -21,7 +21,7 @@ import {
 import {
   A2UI_VERSION,
   type ClientStub,
-  type Json,
+  type JsonObject,
   PROFILE_KEY,
   type RunOutcome,
   type WriteOutcome,
@@ -71,7 +71,7 @@ export class SurfaceMirror {
   /** What web_core refused while processing the mirrored surfaces (empty when all is valid). */
   readonly errors: RendererErrorMessage[] = [];
   /** Per surface: the data model last given to web_core. */
-  private readonly given = new Map<string, Json>();
+  private readonly given = new Map<string, JsonObject>();
   /** Per surface: the refusal that was the latest when a later write was accepted. */
   private readonly passed = new Map<string, WriteRefusal | undefined>();
   /** Per surface and event: the outcome of the last run through the mirror. */
@@ -199,7 +199,7 @@ export class SurfaceMirror {
     try {
       const problem = pickProblem(picked, args);
       if (problem) throw new Error(problem);
-      const staged: Json[] = [];
+      const staged: JsonObject[] = [];
       for (const f of picked) {
         const request = { surfaceId, field: args.field, name: f.name, type: f.type, size: f.size };
         staged.push(await this.files.uploadFile(request, f));
@@ -238,7 +238,7 @@ export class SurfaceMirror {
     this.outcomes.delete(key);
     const run = this.client.run(surfaceId, {
       name,
-      context: (action.context ?? {}) as Json,
+      context: (action.context ?? {}) as JsonObject,
       sourceComponentId: action.sourceComponentId,
     });
     void run.then((outcome) => {

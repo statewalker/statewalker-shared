@@ -44,8 +44,8 @@ import {
   VERSION_PATH,
   VIEWS_CATALOG_ID,
 } from "../a2ui/profile.js";
-import type { HubEvent, Outcome, ViewHub } from "../hub/view-hub.js";
-import type { Json, ViewObject } from "../objects/view-object.js";
+import type { Outcome, ViewHub, ViewHubEvent } from "../hub/view-hub.js";
+import type { JsonObject, ViewObject } from "../objects/view-object.js";
 import { onFrames, type Port } from "./port.js";
 
 export interface ServeOptions {
@@ -111,7 +111,7 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
     if (shown.delete(surfaceId)) send({ version, deleteSurface: { surfaceId } });
   };
 
-  const onEvent = (event: HubEvent) => {
+  const onEvent = (event: ViewHubEvent) => {
     if (event.kind === "published") {
       const object = hub.get(event.id);
       if (object && hub.canSee(clientId, object)) open(object);
@@ -192,9 +192,9 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
    * its own surface still reports. A run without a `base` is not checked for staleness, except a
    * submit's, which the hub refuses `stale` (`requireBase`, after its other checks). */
   const act = async ({ action: a }: ActionFrame) => {
-    const extensions = (a.metadata?.extensions ?? {}) as Json;
+    const extensions = (a.metadata?.extensions ?? {}) as JsonObject;
     const actionId = (extensions[PROFILE_KEY] as Partial<ActionProfile> | undefined)?.actionId;
-    const { base, ...input } = (a.context ?? {}) as Json;
+    const { base, ...input } = (a.context ?? {}) as JsonObject;
     const object = hub.get(a.surfaceId);
     const name =
       object && shown.has(a.surfaceId) ? actionFor(formOf(object), object, a.name) : undefined;
