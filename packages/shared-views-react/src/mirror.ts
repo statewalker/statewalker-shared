@@ -85,11 +85,13 @@ export class SurfaceMirror {
   private readonly files?: FileFunctions;
 
   /** `registry`: the components to render with; its catalog is what web_core resolves with. */
-  constructor(
-    readonly client: ClientStub,
-    readonly registry: ComponentRegistry,
-    options: MirrorOptions = {},
-  ) {
+  readonly client: ClientStub;
+  readonly registry: ComponentRegistry;
+
+  // Fields, not parameter properties, so the source runs under type stripping.
+  constructor(client: ClientStub, registry: ComponentRegistry, options: MirrorOptions = {}) {
+    this.client = client;
+    this.registry = registry;
     this.files = options.files;
     const catalog = registry.catalog(
       fileFunctions({

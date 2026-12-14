@@ -244,6 +244,12 @@ const hub = new ViewHub(types, {
 - A hidden object is never sent to that subscriber. A write to it is refused `gone`, the same
   answer as for an object that does not exist (also from `hub.write`).
 - A write `canWrite` forbids is refused `not-writable` (also from `hub.write`).
+- A run `canRun(clientId, object, action)` forbids is refused `not-writable` and runs no handler
+  (also from `hub.run`). The action's button is not yet marked disabled for that subscriber
+  (statewalker-shared#76).
+- **Who a subscriber is** is its `hello.clientId` unless the server says otherwise:
+  `serve(hub, port, { clientId: (claimed) => userOf(request) })` puts the server's own answer
+  (an authenticated user's id) in its place, so a client cannot take another's id and its rights.
 - A field the subscriber may not write is left out of its surface's `sw_views` policies, and each
   component bound to the field's path is marked read-only, so people and agents do not try:
   `metadata.extensions.sw_views.readOnly: true`. A2UI 1.0's basic catalog has no read-only or

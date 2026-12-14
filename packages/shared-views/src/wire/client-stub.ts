@@ -141,10 +141,11 @@ export class ClientStub {
   private port?: Port;
   private offFrames?: () => void;
 
-  constructor(
-    readonly clientId: string,
-    options: ClientStubOptions = {},
-  ) {
+  readonly clientId: string;
+
+  // A field, not a parameter property, so the source runs under type stripping.
+  constructor(clientId: string, options: ClientStubOptions = {}) {
+    this.clientId = clientId;
     this.supportedCatalogIds = options.supportedCatalogIds ?? [VIEWS_CATALOG_ID];
     this.session = options.session ?? Math.random().toString(36).slice(2, 10);
   }
