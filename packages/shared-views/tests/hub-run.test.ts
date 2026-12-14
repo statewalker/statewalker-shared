@@ -263,3 +263,51 @@ describe("requireBase: a subscriber's versioned write or submit needs a base", (
     expect(await run("reset")).toMatchObject({ accepted: true });
   });
 });
+
+describe("ViewHub.run and the access policy's canRun", () => {
+  it("refuses a run canRun forbids, not-writable, and runs no handler", async () => {
+    const runs: string[] = [];
+    const hub = new ViewHub(
+      {},
+      {
+        access: {
+          canRun: (clientId, _object, action) => !(clientId === "reader" && action === "reset"),
+        },
+      },
+    );
+    hub.publish(new Place("p"));
+    hub.handle("Place", "reset", (ctx) => {
+      runs.push(ctx.by);
+      return undefined;
+    });
+    expect(await hub.run({ id: "p", action: "reset", by: "reader", base: hub.seq })).toEqual({
+      accepted: false,
+      refusal: "not-writable",
+      detail: "reset",
+    });
+    expect(runs).toEqual([]);
+    expect(await hub.run({ id: "p", action: "reset", by: "writer", base: hub.seq })).toMatchObject({
+      accepted: true,
+    });
+    expect(runs).toEqual(["writer"]);
+  });
+
+  it("asks canRun with the client, the object and the action", async () => {
+    const asked: [string, string, string][] = [];
+    const hub = new ViewHub(
+      {},
+      {
+        access: {
+          canRun: (clientId, object, action) => {
+            asked.push([clientId, object.id, action]);
+            return true;
+          },
+        },
+      },
+    );
+    hub.publish(new Place("p"));
+    hub.handle("Place", "reset", () => undefined);
+    await hub.run({ id: "p", action: "reset", by: "a", base: hub.seq });
+    expect(asked).toEqual([["a", "p", "reset"]]);
+  });
+});

@@ -2,15 +2,16 @@ import { describe, expect, it } from "vitest";
 import {
   type A2uiComponent,
   type AccessPolicy,
-  type ClientStub,
+  ClientStub,
   PROFILE_KEY,
+  serve,
   ViewHub,
 } from "../src/index.js";
 import { FORM_ID, MAP_ID, viewTypes } from "./fixtures/app.js";
 import { Form } from "./fixtures/form.js";
 import { MapView, type MapViewState } from "./fixtures/map-view.js";
 import { Note } from "./fixtures/note.js";
-import { checkFrames, type Frame, setup, webCoreRefusals } from "./support.js";
+import { checkFrames, type Frame, Network, setup, webCoreRefusals } from "./support.js";
 
 const NOTE_ID = "ops-note";
 
@@ -199,5 +200,50 @@ describe("access", () => {
     await net.flush();
     expect(await moved).toMatchObject({ accepted: true });
     expect(await named).toMatchObject({ accepted: true });
+  });
+});
+
+describe("serve's clientId option", () => {
+  it("the server decides who a connection is: a claimed id does not reach the policy", async () => {
+    const hub = accessHub(accessPolicy);
+    const net = new Network();
+    const asked: string[] = [];
+    const link = net.link();
+    serve(hub, link.server, {
+      clientId: (claimed) => {
+        asked.push(claimed);
+        return "react-anonymous";
+      },
+    });
+    const client = new ClientStub("ops-claimed");
+    client.connect(link.client);
+    await net.flush();
+    expect(asked).toEqual(["ops-claimed"]);
+    expect(client.surfaceIds()).not.toContain(NOTE_ID);
+    expect(client.surfaceIds()).toContain(MAP_ID);
+  });
+
+  it("without the option the claimed id is the connection's", async () => {
+    const hub = accessHub(accessPolicy);
+    const net = new Network();
+    const link = net.link();
+    serve(hub, link.server);
+    const client = new ClientStub("ops-claimed");
+    client.connect(link.client);
+    await net.flush();
+    expect(client.surfaceIds()).toContain(NOTE_ID);
+  });
+
+  it("a mapper giving no id refuses the connection: never the claimed id", async () => {
+    const hub = accessHub(accessPolicy);
+    const net = new Network();
+    const link = net.link();
+    serve(hub, link.server, {
+      clientId: () => undefined as unknown as string,
+    });
+    const client = new ClientStub("ops-claimed");
+    client.connect(link.client);
+    await net.flush();
+    expect(client.surfaceIds()).toEqual([]);
   });
 });
