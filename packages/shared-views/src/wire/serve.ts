@@ -54,7 +54,8 @@ export interface ServeOptions {
   /** Every frame in and out of this connection (for logs). */
   onFrame?(direction: "in" | "out", frame: unknown): void;
   /** Who the connection is, from the id its `hello` claims: the server's own answer (an
-   * authenticated user's), so a client cannot take another's id. Default: the claimed id. */
+   * authenticated user's), so a client cannot take another's id. Default: the claimed id. A
+   * result that is not a non-empty string refuses the connection: nothing more is served on it. */
   clientId?(claimed: string): string;
 }
 
@@ -69,6 +70,8 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
   /** Who is connected, from its `hello`. */
   let clientId = "";
   let offHub: (() => void) | undefined;
+  /** Set when the server's `clientId` gave no id: the connection is served nothing more. */
+  let refused = false;
 
   const send = (frame: ServerFrame) => {
     options.onFrame?.("out", frame);
@@ -242,12 +245,20 @@ export function serve(hub: ViewHub, port: Port, options: ServeOptions = {}): () 
   const offFrames = onFrames(port, (raw) => {
     options.onFrame?.("in", raw);
     const frame = raw as ClientFrame;
-    if (!frame || typeof frame !== "object") return;
+    if (refused || !frame || typeof frame !== "object") return;
     if ("callAgentFunction" in frame) return call(frame);
     if ("action" in frame) return void act(frame);
     if ("hello" in frame) {
-      clientId = options.clientId?.(frame.hello.clientId) ?? frame.hello.clientId;
+      // A server that decides the id never falls back to the claimed one: no id, no service.
+      const id = options.clientId ? options.clientId(frame.hello.clientId) : frame.hello.clientId;
       offHub?.();
+      offHub = undefined;
+      if (typeof id !== "string" || !id) {
+        refused = true;
+        clientId = "";
+        return;
+      }
+      clientId = id;
       // The client's surfaces are what it says it has, not what this connection sent before.
       const known = new Set(
         Array.isArray(frame.hello.knownSurfaces)

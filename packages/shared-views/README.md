@@ -250,6 +250,7 @@ const hub = new ViewHub(types, {
 - **Who a subscriber is** is its `hello.clientId` unless the server says otherwise:
   `serve(hub, port, { clientId: (claimed) => userOf(request) })` puts the server's own answer
   (an authenticated user's id) in its place, so a client cannot take another's id and its rights.
+  A mapper that gives no id (not a non-empty string) refuses the connection.
 - A field the subscriber may not write is left out of its surface's `sw_views` policies, and each
   component bound to the field's path is marked read-only, so people and agents do not try:
   `metadata.extensions.sw_views.readOnly: true`. A2UI 1.0's basic catalog has no read-only or

@@ -233,4 +233,17 @@ describe("serve's clientId option", () => {
     await net.flush();
     expect(client.surfaceIds()).toContain(NOTE_ID);
   });
+
+  it("a mapper giving no id refuses the connection: never the claimed id", async () => {
+    const hub = accessHub(accessPolicy);
+    const net = new Network();
+    const link = net.link();
+    serve(hub, link.server, {
+      clientId: () => undefined as unknown as string,
+    });
+    const client = new ClientStub("ops-claimed");
+    client.connect(link.client);
+    await net.flush();
+    expect(client.surfaceIds()).toEqual([]);
+  });
 });
