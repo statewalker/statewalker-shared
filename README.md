@@ -8,7 +8,7 @@ helpers, a disposer registry, a logger interface with a pino backend, ID
 utilities, a typed command bus, and typed extension-point slots. Every package
 is public, ESM-only, and has at most a few runtime dependencies.
 
-## Nine packages, two internal dependency edges
+## Nine packages, one internal dependency edge
 
 ```
 packages/
@@ -21,11 +21,8 @@ packages/
   shared-logger-pino   pino-backed Logger
   shared-registry      newRegistry: LIFO cleanup callbacks
   shared-slots         Slots bus, defineSlot / defineKeyedSlot
-  shared-views         View objects served as A2UI surfaces
-  shared-views-react   React renderer of those surfaces on @a2ui/web_core
 
 shared-logger-pino --> shared-logger --> shared-adapters
-shared-views-react --> shared-views --> shared-baseclass
 (every other package has no @statewalker dependency)
 ```
 
@@ -40,8 +37,11 @@ shared-views-react --> shared-views --> shared-baseclass
 | [`@statewalker/shared-logger-pino`](packages/shared-logger-pino) | Pino-backed `Logger` implementation. | [npm](https://www.npmjs.com/package/@statewalker/shared-logger-pino) |
 | [`@statewalker/shared-registry`](packages/shared-registry) | Register cleanup callbacks and run them in LIFO order. | [npm](https://www.npmjs.com/package/@statewalker/shared-registry) |
 | [`@statewalker/shared-slots`](packages/shared-slots) | Typed pub/sub slots (plain and keyed) for extension points. | [npm](https://www.npmjs.com/package/@statewalker/shared-slots) |
-| [`@statewalker/shared-views`](packages/shared-views) | View objects an app publishes, served to every subscriber as A2UI surfaces. | not released yet |
-| [`@statewalker/shared-views-react`](packages/shared-views-react) | A React renderer of shared-views surfaces on `@a2ui/web_core`, with a component registry apps extend. | not released yet |
+
+The view objects and their React renderer, once `shared-views` and `shared-views-react` here, moved
+to [statewalker/webrun-views](https://github.com/statewalker/webrun-views) as
+`@statewalker/webrun-views` and `@statewalker/webrun-views-react` before their first release
+(statewalker/statewalker-root#800).
 
 ## How to run it
 
