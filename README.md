@@ -8,7 +8,7 @@ helpers, a disposer registry, a logger interface with a pino backend, ID
 utilities, a typed command bus, and typed extension-point slots. Every package
 is public, ESM-only, and has at most a few runtime dependencies.
 
-## Nine packages, one internal dependency edge
+## Ten packages, five internal dependency edges
 
 ```
 packages/
@@ -21,9 +21,12 @@ packages/
   shared-logger-pino   pino-backed Logger
   shared-registry      newRegistry: LIFO cleanup callbacks
   shared-slots         Slots bus, defineSlot / defineKeyedSlot
+  shared-tasks         durable task queue contract and its SQLite queue
 
 shared-logger-pino --> shared-logger --> shared-adapters
-(every other package has no @statewalker dependency)
+shared-commands --> shared-baseclass --> shared-generators
+shared-slots ----/
+(shared-ids, shared-registry and shared-tasks have no @statewalker dependency)
 ```
 
 | Package | Description | npm |
@@ -37,6 +40,7 @@ shared-logger-pino --> shared-logger --> shared-adapters
 | [`@statewalker/shared-logger-pino`](packages/shared-logger-pino) | Pino-backed `Logger` implementation. | [npm](https://www.npmjs.com/package/@statewalker/shared-logger-pino) |
 | [`@statewalker/shared-registry`](packages/shared-registry) | Register cleanup callbacks and run them in LIFO order. | [npm](https://www.npmjs.com/package/@statewalker/shared-registry) |
 | [`@statewalker/shared-slots`](packages/shared-slots) | Typed pub/sub slots (plain and keyed) for extension points. | [npm](https://www.npmjs.com/package/@statewalker/shared-slots) |
+| [`@statewalker/shared-tasks`](packages/shared-tasks) | Durable task queue contract (subjects, leases, retries, dead letters, reply inboxes, a job log per lease) and a queue over SQLite; no runtime dependencies. | [npm](https://www.npmjs.com/package/@statewalker/shared-tasks) |
 
 The view objects and their React renderer, once `shared-views` and `shared-views-react` here, moved
 to [statewalker/webrun-views](https://github.com/statewalker/webrun-views) as
